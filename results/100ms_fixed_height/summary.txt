@@ -1,0 +1,33 @@
+training set is a gaussian at the center of each legal range, variance of that range
+force: solved DC electrode voltages
+stray field: 10 V/m, 20 samples per design
+anomalous heating: accumulated each step and added to the final quanta, 300/s at 1.5 MHz, omega^-2
+start and end height: fixed at 50 um
+height controls: seven, from the start to the crossing, return is the mirror
+free waveform gates: 4
+training designs: 16
+gaussian varied designs: 15
+junction unit std: 0.209
+trajectory unit std: 0.123
+waveform unit std: 0.095
+nominal total quanta: 3.71217e+09
+reference waveform quanta: nan
+best gaussian total quanta: 40929.6
+CEM rounds: 6
+CEM simulations: 72
+best CEM total quanta: 16670
+active rounds: 0
+active simulations: 0
+best active total quanta: none
+designs simulated: 88
+best additional total quanta: 16670
+best additional quanta: 9229.88 7345.53 29.318 8758.93 7786.08 44.8625 9153.64 7565.64 67.0451 8903.08 7698.79 64.4628 11664 6216.44 58.9847 9379.85 7408.62 24.217 7592.77 8840.76 63.0362 9212.65 7212.93 21.6274 8961.73 7716.68 58.2826 8210.89 8164.17 43.1099 9966.95 6978.39 56.5828 7722.86 8337.12 22.9609 8044.21 8165.39 10.4025 8481.28 7924.88 38.3138 9233.15 7726.45 34.0371 9469.13 7508.99 92.9391 8487.53 7828.11 29.528 8575.94 7535.61 3.38625 10153.8 7168.76 96.0747 8179.17 7832.73 197.643
+best total quanta, including the training set: 16670
+plotted design origin: cem-best
+junction shift from nominal, unit norm: 0.7528
+trajectory shift from nominal, unit norm: 0.6307
+waveform shift from nominal, gate norm: 0.01396
+plotted bend radius s: 11.46 um
+plotted start and end height: 50 um
+plotted crossing height: 50.00 um
+plotted height controls: 50.00 to 50.00 um

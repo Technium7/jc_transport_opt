@@ -155,6 +155,16 @@ def _simulate_row(space, row, simulate_kwargs):
     return result
 
 
+def height_pin_columns(space=None):
+    """Joint-vector indices of ``h0_z`` through ``h6_z``."""
+    space = space if space is not None else DesignSpace()
+    names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
+    return np.array(
+        [i for i, name in enumerate(names) if name.startswith("h") and name.endswith("_z")],
+        dtype=int,
+    )
+
+
 def _draw(rng, n, mean, std, lower, upper, space, pinned=None):
     """Draw an admissible diagonal Gaussian. ``pinned`` columns stay at 50 um."""
     if pinned is not None:
@@ -219,18 +229,25 @@ def _gaussian_std(lower, upper):
     return span / np.sqrt(12.0)
 
 
-def _draw_gaussian(rng, n, mean, lower, upper, space):
+def _draw_gaussian(rng, n, mean, lower, upper, space, pinned=None):
     """Admissible joint rows from a Gaussian at ``mean``, clipped to the box."""
-    mean = np.asarray(mean, dtype=float).reshape(-1)
+    mean = np.asarray(mean, dtype=float).reshape(-1).copy()
     lower = np.asarray(lower, dtype=float)
     upper = np.asarray(upper, dtype=float)
     std = _gaussian_std(lower, upper)
+    if pinned is not None:
+        pinned = np.asarray(pinned, dtype=int)
+        mean[pinned] = ION_HEIGHT
+        std = np.asarray(std, dtype=float).copy()
+        std[pinned] = 0.0
     rows = []
     seen = 0
     cap = max(int(n) * 80, 80)
     while len(rows) < int(n) and seen < cap:
         batch_n = min(max((int(n) - len(rows)) * 3, 64), 512)
         drawn = np.clip(rng.normal(mean, std, size=(batch_n, mean.size)), lower, upper)
+        if pinned is not None:
+            drawn[:, pinned] = ION_HEIGHT
         seen += batch_n
         for row in drawn:
             prepared = project_joint_row(row)
@@ -245,7 +262,7 @@ def _draw_gaussian(rng, n, mean, lower, upper, space):
     return np.vstack(rows)
 
 
-def _collect_gaussian(rng, n, mean, lower, upper, space, simulate_kwargs):
+def _collect_gaussian(rng, n, mean, lower, upper, space, simulate_kwargs, pinned=None):
     """Simulate admissible Gaussian draws until ``n`` succeed."""
     from .farm import get_farm, width_for
 
@@ -257,7 +274,7 @@ def _collect_gaussian(rng, n, mean, lower, upper, space, simulate_kwargs):
     while len(rows) < int(n):
         if not queue:
             need = int(n) - len(rows)
-            queue = list(_draw_gaussian(rng, max(need * 2, 64), mean, lower, upper, space))
+            queue = list(_draw_gaussian(rng, max(need * 2, 64), mean, lower, upper, space, pinned=pinned))
         need = int(n) - len(rows)
         take = min(len(queue), width_for(need, farm.size))
         chunk = queue[:take]
@@ -672,6 +689,7 @@ def optimize_joint(
     seed=0,
     latin_scale=1.0,
     simulate_kwargs=None,
+    fix_height=False,
 ):
     """Train on the joint sample, then add CEM and active-learning simulations.
 
@@ -685,7 +703,8 @@ def optimize_joint(
     design, both of which move the junction, the path, and the gates, and
     integrates the designs the network ranks lowest in each cloud. Each active
     round screens a fresh space-filling pool and integrates the low-heating,
-    high-uncertainty designs.
+    high-uncertainty designs. ``fix_height`` pins ``h0_z`` through ``h6_z``
+    at 50 um, the same pin as ``--fix-height``.
     """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -696,6 +715,9 @@ def optimize_joint(
     cache = out / "joint.npz"
     rng = np.random.default_rng(seed)
     local_std = _std(space, lower, upper, 0.03)
+    pinned = height_pin_columns(space) if fix_height else None
+    if pinned is not None:
+        print("height controls pinned at 50 um", flush=True)
 
     if _cache_is_ready(cache, n):
         rows, quanta, totals, n_train, origin = _load_cache(cache)
@@ -739,6 +761,7 @@ def optimize_joint(
         )
         drawn, drawn_q, drawn_total = _collect_gaussian(
             rng, int(n), _range_mean(lower, upper), lower, upper, space, simulate_kwargs,
+            pinned=pinned,
         )
         pieces.append(drawn)
         quanta_parts.append(drawn_q)
@@ -770,8 +793,12 @@ def optimize_joint(
             "CEM round {}  elite cloud and a neighborhood of the best design".format(iteration + 1),
             flush=True,
         )
-        elite_pool = _draw(rng, max(int(n_screen) // 2, n_cem_each), mean, std, lower, upper, space)
-        best_pool = _draw(rng, max(int(n_screen) // 2, n_cem_each), best, local_std, lower, upper, space)
+        elite_pool = _draw(
+            rng, max(int(n_screen) // 2, n_cem_each), mean, std, lower, upper, space, pinned=pinned,
+        )
+        best_pool = _draw(
+            rng, max(int(n_screen) // 2, n_cem_each), best, local_std, lower, upper, space, pinned=pinned,
+        )
         for pool, tag, take in (
             (elite_pool, "cem-elite", n_cem_each),
             (best_pool, "cem-best", n_cem_each),
@@ -796,7 +823,7 @@ def optimize_joint(
             "active round {}  space-filling pool over the junction, the trajectory, and the waveform".format(step + 1),
             flush=True,
         )
-        pool = _latin_pool(rng, int(n_screen), lower, upper, space)
+        pool = _latin_pool(rng, int(n_screen), lower, upper, space, pinned=pinned)
         predicted, log_std = _location(predictor, pool, rng)
         order = active_ranking(predicted, 10.0 ** log_std, phonon_quantile=0.5)
         kept, new_q, new_total = _simulate_ordered(

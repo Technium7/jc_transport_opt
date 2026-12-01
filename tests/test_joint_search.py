@@ -5,9 +5,10 @@ import unittest
 import numpy as np
 
 from ion_npe.design import DesignSpace, expand_free_gates
+from ion_npe.constants import ION_HEIGHT
 from ion_npe.joint import (
-    N_FREE_GATES, N_GATES, _bounds, _draw_gaussian, _field_seed, _gaussian_std, _latin_bounds, _range_mean,
-    _pick_lowest, _unpack, project_joint_row,
+    N_FREE_GATES, N_GATES, _bounds, _draw, _draw_gaussian, _field_seed, _gaussian_std, _latin_bounds, _range_mean,
+    _pick_lowest, _std, _unpack, height_pin_columns, project_joint_row,
 )
 
 
@@ -76,6 +77,19 @@ class JointSearchTests(unittest.TestCase):
         self.assertTrue(np.all(rows >= lower - 1e-12))
         self.assertTrue(np.all(rows <= upper + 1e-12))
         self.assertTrue(np.all(np.isfinite(rows)))
+
+    def test_fix_height_pins_the_seven_height_controls(self):
+        space = DesignSpace()
+        lower, upper = _bounds(space)
+        pinned = height_pin_columns(space)
+        self.assertEqual(list(pinned), [9, 10, 11, 12, 13, 14, 15])
+        mean = _range_mean(lower, upper)
+        mean[pinned] = ION_HEIGHT + 0.1
+        std = _std(space, lower, upper, 0.03)
+        drawn = _draw(np.random.default_rng(1), 20, mean, std, lower, upper, space, pinned=pinned)
+        np.testing.assert_allclose(drawn[:, pinned], ION_HEIGHT)
+        gauss = _draw_gaussian(np.random.default_rng(2), 20, mean, lower, upper, space, pinned=pinned)
+        np.testing.assert_allclose(gauss[:, pinned], ION_HEIGHT)
 
 
 if __name__ == "__main__":

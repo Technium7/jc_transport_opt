@@ -12,8 +12,18 @@ from ion_npe.farm import Farm, owned_indices, width_for
 
 class FarmTests(unittest.TestCase):
     def test_one_process_keeps_a_width_of_one(self):
-        self.assertEqual(width_for(100, 1), 1)
-        self.assertEqual(width_for(3, 1), 1)
+        import os
+
+        previous = os.environ.get("ION_WORKERS")
+        os.environ.pop("ION_WORKERS", None)
+        try:
+            self.assertEqual(width_for(100, 1), 1)
+            self.assertEqual(width_for(3, 1), 1)
+        finally:
+            if previous is None:
+                os.environ.pop("ION_WORKERS", None)
+            else:
+                os.environ["ION_WORKERS"] = previous
 
     def test_ten_nodes_take_eighty_or_whatever_is_left(self):
         self.assertEqual(width_for(100, 10), 80)
@@ -55,6 +65,25 @@ class FarmTests(unittest.TestCase):
         self.assertEqual(len(out), 1)
         self.assertEqual(float(out[0]["quanta"][0, 0]), 6.0)
         farm.stop()
+
+    def test_local_workers_keep_echo_order(self):
+        import os
+
+        rows = np.arange(12, dtype=float).reshape(4, 3)
+        previous = os.environ.get("ION_WORKERS")
+        os.environ["ION_WORKERS"] = "2"
+        try:
+            self.assertEqual(width_for(10, 1), 2)
+            farm = Farm(Path("missing-farm-dir"), 0, 1)
+            out = farm.simulate("echo", rows, {"seeds": [0]})
+            sums = [float(item["quanta"][0, 0]) for item in out]
+            self.assertTrue(np.allclose(sums, rows.sum(axis=1)))
+            farm.stop()
+        finally:
+            if previous is None:
+                os.environ.pop("ION_WORKERS", None)
+            else:
+                os.environ["ION_WORKERS"] = previous
 
 
 if __name__ == "__main__":

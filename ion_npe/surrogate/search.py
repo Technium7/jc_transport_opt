@@ -18,6 +18,7 @@ from ion_npe.joint import (
     _simulate_ordered,
     _std,
     _unpack,
+    height_pin_columns,
 )
 from ion_npe.plotting import plot_best_design, plot_trajectory
 from ion_npe.simulate import simulation_settings, total_heating
@@ -39,6 +40,7 @@ def optimize_at_field(
     patience=10,
     seed=0,
     simulate_kwargs=None,
+    fix_height=False,
 ):
     """Fit on ``data``, then run ``iterations`` of screening and simulation."""
     out = Path(out)
@@ -58,7 +60,10 @@ def optimize_at_field(
     lower, upper = _bounds(space)
     rng = np.random.default_rng(seed)
     local_std = _std(space, lower, upper, 0.03)
+    pinned = height_pin_columns(space) if fix_height else None
     weights = init_weights
+    if pinned is not None:
+        print("height controls pinned at 50 um", flush=True)
     print(
         "field CEM at {:.4g} V/m  {} stored designs  {} seeds".format(
             sigma, len(rows), quanta.shape[1]
@@ -105,8 +110,12 @@ def optimize_at_field(
             "CEM round {}  screen {}  simulate {}".format(step + 1, n_screen, n_simulate),
             flush=True,
         )
-        elite_pool = _draw(rng, max(int(n_screen) // 2, n_each), mean, std, lower, upper, space)
-        best_pool = _draw(rng, max(int(n_screen) // 2, n_each), best, local_std, lower, upper, space)
+        elite_pool = _draw(
+            rng, max(int(n_screen) // 2, n_each), mean, std, lower, upper, space, pinned=pinned,
+        )
+        best_pool = _draw(
+            rng, max(int(n_screen) // 2, n_each), best, local_std, lower, upper, space, pinned=pinned,
+        )
         for pool, tag, take in (
             (elite_pool, "cem-elite", n_each),
             (best_pool, "cem-best", n_each),

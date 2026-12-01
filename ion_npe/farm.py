@@ -29,16 +29,26 @@ _SIM_KEYS = (
 _FARM = None
 
 
+def local_workers():
+    """Process-pool size on a one-rank run. ``ION_WORKERS`` 1 keeps the serial loop."""
+    return max(int(os.environ.get("ION_WORKERS", "1")), 1)
+
+
 def width_for(need, size):
     """How many designs to simulate before the next synchronization.
 
     A single process keeps a width of one, so the sampled designs stay in the
-    same order as the local loop. Several nodes take a wider batch, capped so
-    a wave does not run past the designs this round still needs.
+    same order as the local loop. ``ION_WORKERS`` above 1 batches that many
+    designs into a local process pool. Several Slurm ranks take a wider
+    batch, capped so a wave does not run past the designs this round still
+    needs.
     """
     need = max(int(need), 1)
     if int(size) <= 1:
-        return 1
+        workers = local_workers()
+        if workers <= 1:
+            return 1
+        return min(need, workers)
     return min(need, max(int(size) * 8, 32))
 
 
@@ -109,6 +119,11 @@ def _pack(result, n_seeds):
         "f_trans_MHz": (float(low), float(high)),
         "message": "" if ok else (result.message or "simulation failed"),
     }
+
+
+def _eval_payload(item):
+    kind, row, kwargs = item
+    return evaluate_row(kind, row, kwargs)
 
 
 def evaluate_row(kind, row, simulate_kwargs):
@@ -253,7 +268,16 @@ class Farm:
             rows = rows.reshape(1, -1)
         kwargs = dict(simulate_kwargs or {})
         if self.size <= 1:
-            return [evaluate_row(kind, row, kwargs) for row in rows]
+            workers = min(local_workers(), len(rows))
+            if workers <= 1:
+                return [evaluate_row(kind, row, kwargs) for row in rows]
+            import multiprocessing
+            from concurrent.futures import ProcessPoolExecutor
+
+            payloads = [(kind, row, kwargs) for row in rows]
+            context = multiprocessing.get_context("fork")
+            with ProcessPoolExecutor(max_workers=workers, mp_context=context) as pool:
+                return list(pool.map(_eval_payload, payloads))
         if not self.is_root:
             raise RuntimeError("only rank 0 submits a farm batch")
         self.work.mkdir(parents=True, exist_ok=True)
