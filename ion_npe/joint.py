@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .constants import L_SCALE
+from .constants import ION_HEIGHT, L_SCALE
 from .dataset import design_is_admissible
 from .design import (
     DesignSpace,
@@ -155,13 +155,22 @@ def _simulate_row(space, row, simulate_kwargs):
     return result
 
 
-def _draw(rng, n, mean, std, lower, upper, space):
+def _draw(rng, n, mean, std, lower, upper, space, pinned=None):
+    """Draw an admissible diagonal Gaussian. ``pinned`` columns stay at 50 um."""
+    if pinned is not None:
+        mean = np.asarray(mean, dtype=float).copy()
+        std = np.asarray(std, dtype=float).copy()
+        pinned = np.asarray(pinned, dtype=int)
+        mean[pinned] = ION_HEIGHT
+        std[pinned] = 0.0
     rows = []
     tries = 0
     cap = max(int(n) * 80, 80)
     while len(rows) < int(n) and tries < cap:
         tries += 1
         row = np.clip(rng.normal(mean, std), lower, upper)
+        if pinned is not None:
+            row[pinned] = ION_HEIGHT
         prepared = project_joint_row(row)
         if _admissible(_unpack(space, prepared)):
             rows.append(prepared)
@@ -546,7 +555,7 @@ def _pick_lowest(scores, n):
     return [int(i) for i in order[: int(n)]]
 
 
-def _latin_pool(rng, n, lower, upper, space):
+def _latin_pool(rng, n, lower, upper, space, pinned=None):
     from scipy.stats.qmc import LatinHypercube
 
     rows = []
@@ -557,6 +566,9 @@ def _latin_pool(rng, n, lower, upper, space):
         for row in batch:
             if len(rows) >= int(n):
                 break
+            if pinned is not None:
+                row = np.array(row, dtype=float, copy=True)
+                row[np.asarray(pinned, dtype=int)] = ION_HEIGHT
             prepared = project_joint_row(row)
             if _admissible(_unpack(space, prepared)):
                 rows.append(prepared)
