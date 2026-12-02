@@ -42,6 +42,10 @@ class RunResult:
     f_trans_MHz: tuple
     z_range: tuple
     n_hold: int
+    t_s: np.ndarray | None = None
+    ion_xyz_m: np.ndarray | None = None
+    well_xyz_m: np.ndarray | None = None
+    quanta_t: np.ndarray | None = None
 
 
 def _fail(message):
@@ -145,6 +149,7 @@ def simulate_design(
     n_geom=120,
     heating="end",
     diabatic=False,
+    record=False,
 ):
     """Final motional quanta for ``design``.
 
@@ -154,6 +159,7 @@ def simulate_design(
     junction. The default heating accumulates the omega^{-2} quanta and adds
     them at the end of the transport. ``with_ideal`` also integrates the
     harmonic well that follows the path at every step, only as a comparison.
+    ``record`` keeps the subsampled ion and well coordinates of the last seed.
     """
     try:
         if heating not in ("off", "velocity", "end"):
@@ -196,16 +202,18 @@ def simulate_design(
     ideal_rows = []
     peaks = []
     noise_max = []
+    traces = {}
     try:
         quiet = None
         for seed in seed_list:
             e_path = None if amplitude == 0.0 else path_frame_noise(len(r0), amplitude, seed)
-            if amplitude == 0.0 and quiet is not None:
+            if amplitude == 0.0 and quiet is not None and not record:
                 physical = quiet
             else:
                 physical = integrate_acceleration(
                     r0, omega2, directions, n_hold, acceleration, sim_dt=sim_dt, e_path=e_path,
                     heating=heating,
+                    record=record,
                 )
                 if amplitude == 0.0:
                     quiet = physical
@@ -220,6 +228,13 @@ def simulate_design(
                 ideal_rows.append(ideal["final_quanta"])
             if not np.isfinite(physical["final_quanta"]).all():
                 raise ValueError("heating is not finite")
+            if record:
+                traces = dict(
+                    t_s=physical["t_s"],
+                    ion_xyz_m=physical["ion_xyz_m"],
+                    well_xyz_m=physical["well_xyz_m"],
+                    quanta_t=physical["quanta_t"],
+                )
     except (ValueError, FloatingPointError, np.linalg.LinAlgError, RuntimeError) as err:
         return _fail(str(err))
 
@@ -242,6 +257,7 @@ def simulate_design(
         f_trans_MHz=(float(f_trans.min() / 1e6), float(f_trans.max() / 1e6)),
         z_range=(float(xyz[:, 2].min()), float(xyz[:, 2].max())),
         n_hold=n_hold,
+        **traces,
     )
 
 

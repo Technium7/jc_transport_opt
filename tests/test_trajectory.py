@@ -152,6 +152,15 @@ class TrajectoryTests(unittest.TestCase):
         design.height_z = np.full(7, 1.8)
         self.assertFalse(height_within_cap(design))
 
+    def test_waveform_samples_scale_with_the_requested_speed(self):
+        from ion_npe.plotting import _motion
+
+        design = DesignSpace().nominal_design()
+        _xyz, _distance, slow = _motion(design, n=160, speed_m_s=7.5)
+        _xyz, _distance, fast = _motion(design, n=160, speed_m_s=100.0)
+        ratio = float(np.nanmax(fast)) / max(float(np.nanmax(slow)), 1e-12)
+        self.assertGreater(ratio, 10.0)
+
 
 if __name__ == "__main__":
     unittest.main()

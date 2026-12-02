@@ -768,6 +768,7 @@ def optimize_at_field(
         reference=space.nominal_design(),
         total_quanta=float(totals[plot_i]),
         title="best design at {:.4g} V/m, {:.3g} quanta".format(sigma, float(totals[plot_i])),
+        speed_m_s=float(simulate_kwargs.get("speed_m_s", TRANSPORT_SPEED_M_S)),
     )
     _write_archive(
         out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"],

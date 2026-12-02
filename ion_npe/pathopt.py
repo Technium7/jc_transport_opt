@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .constants import TRANSPORT_SPEED_M_S
 from .dataset import design_is_admissible
 from .design import DesignSpace, N_FREE_GATES, expand_free_gates, free_gate_offsets
 from .schedule import schedule_is_admissible
@@ -213,6 +214,7 @@ def optimize_trajectory(
     plot_best_design(
         design, out / "best_design.png",
         reference=space.nominal_design(), total_quanta=float(totals[best_i]),
+        speed_m_s=float(simulate_kwargs.get("speed_m_s", TRANSPORT_SPEED_M_S)),
     )
     np.savez(
         out / "trajectory.npz",

@@ -1,5 +1,7 @@
 """Figures for a trajectory, training, and the cross-entropy search."""
 
+from pathlib import Path
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -271,15 +273,15 @@ def plot_trajectory(design, path, out):
     plt.close(fig)
 
 
-def _motion(design, n=480):
+def _motion(design, n=480, speed_m_s=TRANSPORT_SPEED_M_S):
     """Path samples of one waveform, with distance in metres and speed in m/s."""
     preview = path_geometry(design, n=80)
     length_m = float(np.sum(np.linalg.norm(np.diff(preview, axis=0), axis=1))) * L_SCALE
     grid = dynamics_grid(
         design,
-        TRANSPORT_SPEED_M_S,
+        speed_m_s,
         L_SCALE,
-        max(length_m / TRANSPORT_SPEED_M_S / float(n), 1e-12),
+        max(length_m / float(speed_m_s) / float(n), 1e-12),
     )
     xyz = grid["xyz"]
     step = np.linalg.norm(np.diff(xyz, axis=0), axis=1) * L_SCALE
@@ -379,43 +381,44 @@ def _draw_height_controls(ax, design, scale):
         )
 
 
-def plot_best_design(design, out, reference=None, total_quanta=None, title=None):
+def plot_best_design(design, out, reference=None, total_quanta=None, title=None, speed_m_s=TRANSPORT_SPEED_M_S):
     """Junction, bend controls, transport waveform, and height along the path.
 
-    The path is colored by the ion's speed. The filled electrodes are the RF
-    rails and segmented DC electrodes from ``build_junction``, the same set
-    used to compute the unit-volt response function. Orange diamonds name the
-    eight junction controls on the rail that bulges toward +x. ``reference``
-    is the nominal design, drawn dashed on the junction, the bend, the speed,
-    and the height.
+    The path is colored by the well speed at ``speed_m_s``. The filled
+    electrodes are the RF rails and segmented DC electrodes from
+    ``build_junction``, the same set used to compute the unit-volt response
+    function. Orange diamonds name the eight junction controls on the rail
+    that bulges toward +x. ``reference`` is the nominal design, drawn dashed
+    on the junction, the bend, the speed, and the height.
     """
     from .junction import build_junction
 
-    xyz, distance, speed = _motion(design)
+    xyz, distance, speed = _motion(design, speed_m_s=speed_m_s)
     controls = control_polygon(design)
     free = controls[2:-2]
     fixed = np.vstack([controls[:2], controls[-2:]])
     vmax = float(np.max(speed))
     if reference is not None:
-        ref_xyz, ref_distance, ref_speed = _motion(reference)
+        ref_xyz, ref_distance, ref_speed = _motion(reference, speed_m_s=speed_m_s)
         vmax = max(vmax, float(np.max(ref_speed)))
     else:
         ref_xyz = ref_distance = ref_speed = None
     vmax = max(vmax * 1.05, 1.0)
 
     fig = plt.figure(figsize=(10.4, 9.6), constrained_layout=True)
-    grid = fig.add_gridspec(3, 2, height_ratios=[1.45, 0.72, 0.72])
-    ax = fig.add_subplot(grid[0, :])
+    grid = fig.add_gridspec(3, 3, height_ratios=[1.45, 0.72, 0.72], width_ratios=[1.0, 1.0, 0.04])
+    ax = fig.add_subplot(grid[0, :2])
+    cax = fig.add_subplot(grid[0, 2])
     bend = fig.add_subplot(grid[1, 0])
     right = fig.add_subplot(grid[1, 1])
-    height = fig.add_subplot(grid[2, :])
+    height = fig.add_subplot(grid[2, :2])
     junction = build_junction(design.junction)
 
     _draw_junction_electrodes(ax, junction)
     if ref_xyz is not None:
         ax.plot(ref_xyz[:, 0], ref_xyz[:, 1], color="#9a9a9a", ls="--", lw=1.2, zorder=2)
     drawn = _colored_path(ax, xyz[:, :2], speed, 0.0, vmax, lw=2.4)
-    fig.colorbar(drawn, ax=ax, fraction=0.025, pad=0.01, label="speed (m/s)")
+    fig.colorbar(drawn, cax=cax, label="speed (m/s)")
     _gate_tau, gate_fraction = one_sided_time_gates(
         design.curves, design.n_time_gates, design.gate_offsets,
     )
@@ -430,7 +433,8 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None)
     pad = 0.35
     ax.set_xlim(span[:, 0].min() - pad, span[:, 0].max() + pad)
     ax.set_ylim(span[:, 1].min() - pad, span[:, 1].max() + pad)
-    ax.set_aspect("equal")
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_anchor("C")
     ax.set_xlabel("x (trap heights)")
     ax.set_ylabel("y (trap heights)")
     if title is None:
@@ -634,3 +638,162 @@ def plot_search(history, out):
     fig.tight_layout()
     fig.savefig(out, dpi=140)
     plt.close(fig)
+
+
+def plot_ion_trajectory(design, t_s, well_xyz_m, ion_xyz_m, out, quanta_t=None, title=None):
+    """Well path against the Verlet ion, with height, lag, speed, and quanta."""
+    from .junction import build_junction
+
+    t_s = np.asarray(t_s, dtype=float)
+    well = np.asarray(well_xyz_m, dtype=float)
+    ion = np.asarray(ion_xyz_m, dtype=float)
+    t_us = t_s * 1e6
+    well_xy = well[:, :2] / L_SCALE
+    ion_xy = ion[:, :2] / L_SCALE
+    well_z = well[:, 2] * 1e6
+    ion_z = ion[:, 2] * 1e6
+    offset_um = np.linalg.norm(ion - well, axis=1) * 1e6
+    well_arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(well, axis=0), axis=1))])
+    ion_arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ion, axis=0), axis=1))])
+    well_speed = np.gradient(well_arc, t_s)
+    ion_speed = np.gradient(ion_arc, t_s)
+    well_speed = np.nan_to_num(well_speed, nan=0.0, posinf=0.0, neginf=0.0)
+    ion_speed = np.nan_to_num(ion_speed, nan=0.0, posinf=0.0, neginf=0.0)
+
+    rows = 3 if quanta_t is not None else 2
+    fig = plt.figure(figsize=(10.4, 3.2 * rows), constrained_layout=True)
+    grid = fig.add_gridspec(rows, 2)
+    xy = fig.add_subplot(grid[0, 0])
+    height = fig.add_subplot(grid[0, 1])
+    lag = fig.add_subplot(grid[1, 0])
+    speed = fig.add_subplot(grid[1, 1])
+
+    junction = build_junction(design.junction)
+    _draw_junction_electrodes(xy, junction)
+    xy.plot(well_xy[:, 0], well_xy[:, 1], color="#9a9a9a", ls="--", lw=1.4, label="well")
+    xy.plot(ion_xy[:, 0], ion_xy[:, 1], color="#C44E00", lw=1.6, label="ion")
+    xy.scatter(ion_xy[0, 0], ion_xy[0, 1], s=28, color="#333333", zorder=5)
+    xy.scatter(ion_xy[-1, 0], ion_xy[-1, 1], s=36, marker="*", color="#C44E00", zorder=5)
+    span = np.vstack([well_xy, ion_xy, _electrode_xy(junction, dc_only=True)])
+    pad = 0.35
+    xy.set_xlim(span[:, 0].min() - pad, span[:, 0].max() + pad)
+    xy.set_ylim(span[:, 1].min() - pad, span[:, 1].max() + pad)
+    xy.set_aspect("equal")
+    xy.set_xlabel("x (trap heights)")
+    xy.set_ylabel("y (trap heights)")
+    xy.set_title(title or "ion vs well")
+    xy.legend(frameon=False, fontsize=8, loc="upper left")
+
+    height.plot(t_us, well_z, color="#9a9a9a", ls="--", lw=1.3, label="well")
+    height.plot(t_us, ion_z, color="#C44E00", lw=1.5, label="ion")
+    height.axhline(ION_HEIGHT_M * 1e6, color="#333333", lw=0.7, ls=":", label="50 μm")
+    height.set_xlabel("time (μs)")
+    height.set_ylabel("height (μm)")
+    height.set_title("height")
+    height.legend(frameon=False, fontsize=8)
+
+    lag.plot(t_us, offset_um, color="#4C78A8", lw=1.5)
+    lag.set_xlabel("time (μs)")
+    lag.set_ylabel("|ion − well| (μm)")
+    lag.set_title("lag  max {:.2f} μm, final {:.2f} μm".format(float(offset_um.max()), float(offset_um[-1])))
+
+    speed.plot(t_us, well_speed, color="#9a9a9a", ls="--", lw=1.3, label="well")
+    speed.plot(t_us, ion_speed, color="#C44E00", lw=1.5, label="ion")
+    speed.set_xlabel("time (μs)")
+    speed.set_ylabel("speed (m/s)")
+    speed.set_title("speed")
+    speed.set_ylim(bottom=0.0)
+    speed.legend(frameon=False, fontsize=8)
+
+    if quanta_t is not None:
+        quanta = np.asarray(quanta_t, dtype=float)
+        modes = fig.add_subplot(grid[2, :])
+        labels = ("axial", "radial", "vertical")
+        colors = ("#4C78A8", "#E45756", "#54A24B")
+        for column, label, color in zip(quanta.T, labels, colors):
+            modes.plot(t_us, np.maximum(column, 0.0), color=color, lw=1.4, label=label)
+        modes.set_xlabel("time (μs)")
+        modes.set_ylabel("quanta")
+        modes.set_yscale("symlog", linthresh=1.0)
+        modes.set_title("motional quanta along the trace")
+        modes.legend(frameon=False, fontsize=8, ncol=3)
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
+
+
+def plot_archive_winner(archive, out, index=None, seed=0, simulate=True):
+    """``plot_trajectory`` / ``plot_best_design`` plus a recorded ion path."""
+    from .constants import VOLTAGE_UPDATE_S
+    from .design import DesignSpace
+    from .joint import _unpack
+    from .simulate import simulate_design
+
+    archive = Path(archive)
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    with np.load(archive) as data:
+        rows = np.asarray(data["rows"], dtype=float)
+        totals = np.asarray(data["totals"], dtype=float)
+        eligible = (
+            np.asarray(data["incumbent_eligible"], dtype=bool)
+            if "incumbent_eligible" in data.files
+            else np.ones(len(rows), dtype=bool)
+        )
+        speed = float(data["speed_m_s"]) if "speed_m_s" in data.files else TRANSPORT_SPEED_M_S
+        voltage = float(data["voltage_update_s"]) if "voltage_update_s" in data.files else VOLTAGE_UPDATE_S
+        heating = str(np.asarray(data["heating"])) if "heating" in data.files else "end"
+        diabatic = bool(data["diabatic"]) if "diabatic" in data.files else False
+        noise = float(data["noise_std_Vm"]) if "noise_std_Vm" in data.files else 0.0
+    finite = np.isfinite(totals) & eligible
+    if index is None:
+        index = int(np.argmin(np.where(finite, totals, np.inf)))
+    index = int(index)
+    space = DesignSpace()
+    design = _unpack(space, rows[index])
+    plot_trajectory(design, None, out / "best_path.png")
+    plot_best_design(
+        design, out / "best_design.png",
+        reference=space.nominal_design(),
+        total_quanta=float(totals[index]),
+        title="best design at {:.4g} V/m, {:.3g} quanta".format(noise, float(totals[index])),
+        speed_m_s=speed,
+    )
+    written = [out / "best_path.png", out / "best_design.png"]
+    if not simulate:
+        return written
+    result = simulate_design(
+        design,
+        seeds=(int(seed),),
+        speed_m_s=speed,
+        voltage_update_s=voltage,
+        noise_std_Vm=noise,
+        heating=heating,
+        diabatic=diabatic,
+        record=True,
+    )
+    if not result.ok:
+        raise RuntimeError(result.message)
+    np.savez(
+        out / "ion_trace.npz",
+        t_s=result.t_s,
+        ion_xyz_m=result.ion_xyz_m,
+        well_xyz_m=result.well_xyz_m,
+        quanta_t=result.quanta_t,
+        final_quanta=result.quanta[0],
+        peak_quanta=result.peak_quanta[0],
+        index=np.int64(index),
+        seed=np.int64(seed),
+        speed_m_s=np.float64(speed),
+        noise_std_Vm=np.float64(noise),
+        diabatic=np.bool_(diabatic),
+    )
+    plot_ion_trajectory(
+        design, result.t_s, result.well_xyz_m, result.ion_xyz_m,
+        out / "ion_trajectory.png",
+        quanta_t=result.quanta_t,
+        title="ion vs well, seed {}, {:.3g} quanta".format(
+            seed, float(np.sum(result.quanta[0])),
+        ),
+    )
+    written.extend([out / "ion_trace.npz", out / "ion_trajectory.png"])
+    return written

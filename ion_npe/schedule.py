@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .design import DesignSpace, N_FREE_GATES, expand_free_gates
+from .constants import TRANSPORT_SPEED_M_S
 from .simulate import force_line, simulate_design, simulation_settings, stray_field_line, total_heating
 from .train import train_predictor
 from .trajectory import one_sided_time_gates, s_of_tau, time_gate_samples
@@ -245,6 +246,7 @@ def optimize_schedule(
         out / "best_design.png",
         reference=space.nominal_design(),
         total_quanta=best_total,
+        speed_m_s=float(simulate_kwargs.get("speed_m_s", TRANSPORT_SPEED_M_S)),
     )
     np.savez(
         out / "schedule.npz",

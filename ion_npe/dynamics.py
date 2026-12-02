@@ -280,6 +280,7 @@ def integrate(
 def integrate_acceleration(
     r0, omega2, directions, n_hold, acceleration, sim_dt=SIM_DT, e_path=None, r_init=None, v_init=None,
     heating="off",
+    record=False,
 ):
     """Velocity Verlet driven by ``acceleration(position_m, hold_index)``.
 
@@ -316,6 +317,13 @@ def integrate_acceleration(
     peak = np.zeros(3)
     final = np.zeros(3)
     added = np.zeros(3)
+    times = [0.0] if record else None
+    trail = [pos.copy()] if record else None
+    wells = [r0[0].copy()] if record else None
+    q_trail = (
+        [_quanta(pos, vel, r0[0], v_path[0], directions[0], omega2[0])]
+        if record else None
+    )
     for i in range(n_steps):
         vel_half = vel + 0.5 * sim_dt * acc
         pos = pos + sim_dt * vel_half
@@ -331,11 +339,22 @@ def integrate_acceleration(
             peak = np.maximum(peak, q)
             if step == n_steps:
                 final = q
+            if record:
+                times.append(step * sim_dt)
+                trail.append(pos.copy())
+                wells.append(r0[step].copy())
+                q_trail.append(q)
     if heating == "end":
         final = final + added
-    return {
+    result = {
         "final_quanta": final,
         "peak_quanta": peak,
         "added_quanta": added,
         "final_offset_um": (pos - r0[-1]) * 1e6,
     }
+    if record:
+        result["t_s"] = np.asarray(times, dtype=float)
+        result["ion_xyz_m"] = np.vstack(trail)
+        result["well_xyz_m"] = np.vstack(wells)
+        result["quanta_t"] = np.vstack(q_trail)
+    return result
