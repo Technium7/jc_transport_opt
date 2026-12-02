@@ -20,7 +20,8 @@ from .trajectory import (
     dynamics_grid,
     height_fractions,
     make_inbound,
-    one_sided_time_gates,
+    interior_time_gate_labels,
+    interior_time_gates,
     path_geometry,
 )
 
@@ -419,9 +420,10 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None,
         ax.plot(ref_xyz[:, 0], ref_xyz[:, 1], color="#9a9a9a", ls="--", lw=1.2, zorder=2)
     drawn = _colored_path(ax, xyz[:, :2], speed, 0.0, vmax, lw=2.4)
     fig.colorbar(drawn, cax=cax, label="speed (m/s)")
-    _gate_tau, gate_fraction = one_sided_time_gates(
+    _gate_tau, gate_fraction = interior_time_gates(
         design.curves, design.n_time_gates, design.gate_offsets,
     )
+    gate_labels = interior_time_gate_labels(len(gate_fraction))
     gate_distance = gate_fraction * distance[-1]
     gate_index = [int(np.argmin(np.abs(distance - item))) for item in gate_distance]
     ax.scatter(
@@ -501,7 +503,16 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None,
         label="waveform" if ref_speed is None else "optimized waveform",
     )
     gate_speed = np.interp(gate_distance, distance, speed)
-    right.scatter(gate_distance * 1e6, gate_speed, s=32, marker="D", facecolors="none", edgecolors="#333333", zorder=3, label="time gates")
+    right.scatter(
+        gate_distance * 1e6, gate_speed, s=32, marker="D",
+        facecolors="none", edgecolors="#333333", zorder=3, label="time gates",
+    )
+    for station, speed_at, label in zip(gate_distance * 1e6, gate_speed, gate_labels):
+        right.annotate(
+            label, (station, speed_at),
+            textcoords="offset points", xytext=(0, 6),
+            ha="center", fontsize=7, color="#333333",
+        )
     right.set_xlabel("distance along the path (μm)")
     right.set_ylabel("speed (m/s)")
     right.set_title("transport waveform")

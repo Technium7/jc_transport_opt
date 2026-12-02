@@ -13,7 +13,7 @@ import numpy as np
 from scipy.interpolate import BSpline, CubicSpline
 
 from .constants import HEIGHT_CAP_M, ION_HEIGHT, L_SCALE
-from .design import N_HEIGHT, TransportDesign
+from .design import N_HEIGHT, N_OUTBOUND_GATES, N_RETURN_GATES, TransportDesign
 
 
 def generate_knot_vector(num_ctrlpts, degree=3):
@@ -170,11 +170,37 @@ def one_sided_time_gates(curves, n_gates=10, gate_offsets=None):
     """Interior gates on the first half, including the center gate.
 
     Returns ``(tau, arc fraction)``. The last gate is at mid-path. Gates on
-    the return half are the mirrors of the first four and are not included.
+    the return half are omitted; use ``interior_time_gates`` when the return
+    offsets are independent of the outbound half.
     """
     knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
     center = 1 + (samples.size - 2) // 2
     return knots[1:center + 1], samples[1:center + 1]
+
+
+def interior_time_gates(curves, n_gates=10, gate_offsets=None):
+    """All interior waveform gates: outbound, center, and return.
+
+    Returns ``(tau, arc fraction)``. Ends stay at 0 and 1 and are omitted.
+    """
+    knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
+    return knots[1:-1], samples[1:-1]
+
+
+def interior_time_gate_labels(n_interior):
+    """Names for the interior spline gates, matching the stored g0–g7 vector."""
+    n_interior = int(n_interior)
+    labels = []
+    for index in range(n_interior):
+        if index < N_OUTBOUND_GATES:
+            labels.append("g{}".format(index))
+        elif index == N_OUTBOUND_GATES and n_interior == N_OUTBOUND_GATES + 1 + N_RETURN_GATES:
+            labels.append("mid")
+        elif n_interior == N_OUTBOUND_GATES + 1 + N_RETURN_GATES:
+            labels.append("g{}".format(index - 1))
+        else:
+            labels.append("g{}".format(index))
+    return labels
 
 
 def s_of_tau(tau, curves, n_gates=10, gate_offsets=None):
