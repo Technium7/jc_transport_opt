@@ -24,6 +24,7 @@ _SIM_KEYS = (
     "sim_dt",
     "n_geom",
     "heating",
+    "diabatic",
 )
 
 _FARM = None

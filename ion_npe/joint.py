@@ -31,6 +31,7 @@ from .simulate import (
     simulation_settings,
     stray_field_line,
     total_heating,
+    voltage_line,
 )
 from .active import active_ranking
 from .train import finetune, train_predictor
@@ -872,6 +873,7 @@ def optimize_joint(
     lines = [
         "training set is a gaussian at the center of each legal range, variance of that range",
         force_line(simulate_kwargs),
+        voltage_line(simulate_kwargs),
         stray_field_line(simulate_kwargs),
         heating_line(simulate_kwargs),
         "start and end height: fixed at 50 um",

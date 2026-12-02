@@ -21,13 +21,37 @@ from ion_npe.dynamics import (
     heating_rate,
     hold_steps,
     integrate,
+    path_acceleration,
     path_directions,
     path_frame_noise,
+    path_velocity,
 )
 from ion_npe.simulate import simulation_settings
 
 
 class DynamicsTests(unittest.TestCase):
+    def test_waveform_acceleration_is_the_path_second_derivative(self):
+        n = 21
+        dt = 1e-6
+        t = np.arange(n) * dt
+        tau = t / t[-1]
+        # Rest-to-rest cubic: s = 3 tau^2 - 2 tau^3 on a 10 um line.
+        s = 1e-5 * (3.0 * tau ** 2 - 2.0 * tau ** 3)
+        r0 = np.zeros((n, 3))
+        r0[:, 0] = s
+        velocity = path_velocity(r0, dt)
+        accel = path_acceleration(r0, dt)
+        np.testing.assert_allclose(velocity[0], 0.0, atol=1e-18)
+        np.testing.assert_allclose(velocity[-1], 0.0, atol=1e-18)
+        np.testing.assert_allclose(accel[0], 0.0, atol=1e-18)
+        np.testing.assert_allclose(accel[-1], 0.0, atol=1e-18)
+        mid = n // 2
+        expected_v = np.gradient(r0, dt, axis=0)
+        expected_v[0] = 0.0
+        expected_v[-1] = 0.0
+        np.testing.assert_allclose(velocity[mid], expected_v[mid], rtol=1e-6)
+        self.assertGreater(float(np.max(np.abs(accel[1:-1, 0]))), 0.0)
+
     def test_voltage_hold_matches_one_hundred_nanoseconds(self):
         steps = hold_steps(VOLTAGE_UPDATE_S)
         self.assertLessEqual(abs(steps * SIM_DT - 100e-9), 0.5 * SIM_DT)

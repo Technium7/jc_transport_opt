@@ -72,6 +72,7 @@ def simulation_settings(simulate_kwargs=None):
     kwargs.setdefault("force", FORCE_ELECTRODE_VOLTAGES)
     kwargs.setdefault("noise_std_Vm", NOISE_STD_VM)
     kwargs.setdefault("heating", "end")
+    kwargs.setdefault("diabatic", True)
     if kwargs["heating"] not in ("off", "velocity", "end"):
         raise ValueError(
             "heating must be 'off', 'velocity', or 'end'; got {!r}".format(kwargs["heating"])
@@ -132,6 +133,14 @@ def heating_line(simulate_kwargs):
     return "anomalous heating: off"
 
 
+def voltage_line(simulate_kwargs=None):
+    """One summary line for the voltage-fit constraints."""
+    diabatic = True if simulate_kwargs is None else bool(simulate_kwargs.get("diabatic", True))
+    if diabatic:
+        return "voltages: diabatic, gradient matches waveform acceleration, Hessian is the secular curvature"
+    return "voltages: adiabatic, gradient zero on the path, Hessian is the secular curvature"
+
+
 def simulate_design(
     design,
     seeds=(0,),
@@ -143,6 +152,7 @@ def simulate_design(
     sim_dt=SIM_DT,
     n_geom=120,
     heating="end",
+    diabatic=True,
 ):
     """Final motional quanta for ``design``.
 
@@ -171,7 +181,9 @@ def simulate_design(
         directions = path_directions(xyz)
         r0 = xyz * L_SCALE
         n_hold = hold_steps(voltage_update_s, sim_dt)
-        solved = solve_transport_voltages(junction, xyz, omega2, directions, n_hold)
+        solved = solve_transport_voltages(
+            junction, xyz, omega2, directions, n_hold, sim_dt=sim_dt, diabatic=diabatic,
+        )
 
         def acceleration(position, hold):
             slot = min(hold // n_hold, len(solved.voltages) - 1)

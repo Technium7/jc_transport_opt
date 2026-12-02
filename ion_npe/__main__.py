@@ -58,6 +58,12 @@ def _add_physics(parser):
         default="end",
         help="anomalous heating: add the accumulated quanta at the end (default), kick each mode velocity every step, or off",
     )
+    parser.add_argument(
+        "--diabatic",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="fit the DC gradient to the waveform acceleration and keep the Hessian (default). --no-diabatic zeros the gradient",
+    )
 
 
 def _physics(args):
@@ -66,6 +72,7 @@ def _physics(args):
         "voltage_update_s": args.voltage_ns * 1e-9,
         "noise_std_Vm": args.noise,
         "heating": args.heating,
+        "diabatic": args.diabatic,
     }
 
 

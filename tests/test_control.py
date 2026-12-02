@@ -14,9 +14,9 @@ from ion_npe.constants import (
 from ion_npe import simulate as simulate_mod
 from ion_npe.control import electrode_acceleration, solve_transport_voltages
 from ion_npe.design import DesignSpace
-from ion_npe.dynamics import hold_steps, integrate_acceleration, path_directions
+from ion_npe.dynamics import hold_steps, integrate_acceleration, path_acceleration, path_directions
 from ion_npe.junction import RF_GAP, build_junction, path_frequencies
-from ion_npe.simulate import force_line, simulation_settings
+from ion_npe.simulate import force_line, simulation_settings, voltage_line
 from ion_npe.trajectory import dynamics_grid
 from tests.test_junction import _distance_to_rails
 
@@ -32,7 +32,12 @@ class ControlVoltageTests(unittest.TestCase):
         cls.directions = path_directions(cls.xyz)
         cls.n_hold = hold_steps(VOLTAGE_UPDATE_S, SIM_DT)
         cls.solved = solve_transport_voltages(
-            cls.junction, cls.xyz, cls.omega2, cls.directions, cls.n_hold
+            cls.junction, cls.xyz, cls.omega2, cls.directions, cls.n_hold,
+            sim_dt=SIM_DT, diabatic=True,
+        )
+        cls.adiabatic = solve_transport_voltages(
+            cls.junction, cls.xyz, cls.omega2, cls.directions, cls.n_hold,
+            sim_dt=SIM_DT, diabatic=False,
         )
 
     def test_each_update_meets_the_target_well(self):
@@ -62,7 +67,42 @@ class ControlVoltageTests(unittest.TestCase):
         )
         measured = np.dot(acc_shift - acc_center, tangent) / shift
         self.assertAlmostEqual(measured, -self.omega2[hold, 0], delta=0.05 * self.omega2[hold, 0])
+        well_accel = path_acceleration(self.xyz * L_SCALE, SIM_DT)[hold]
+        self.assertLess(
+            float(np.linalg.norm(acc_center - well_accel)),
+            0.05 * max(float(np.linalg.norm(well_accel)), 1.0),
+        )
+
+    def test_adiabatic_fit_zeros_the_path_gradient(self):
+        solved = self.adiabatic
+        hold = int(solved.update_indices[len(solved.update_indices) // 2])
+        center = self.xyz[hold] * L_SCALE
+        acc_center = electrode_acceleration(
+            self.junction, solved.voltages[hold // self.n_hold], solved.scale, center
+        )
         self.assertLess(float(np.linalg.norm(acc_center)), 1e4)
+        self.assertFalse(solved.diabatic)
+
+    def test_diabatic_and_adiabatic_keep_the_same_curvature(self):
+        hold = int(self.solved.update_indices[len(self.solved.update_indices) // 2])
+        center = self.xyz[hold] * L_SCALE
+        tangent = self.directions[hold, 0]
+        shift = 1e-7
+        slot = hold // self.n_hold
+
+        def curvature(solved):
+            acc_center = electrode_acceleration(
+                self.junction, solved.voltages[slot], solved.scale, center
+            )
+            acc_shift = electrode_acceleration(
+                self.junction, solved.voltages[slot], solved.scale, center + shift * tangent,
+            )
+            return np.dot(acc_shift - acc_center, tangent) / shift
+
+        self.assertAlmostEqual(
+            curvature(self.solved), curvature(self.adiabatic),
+            delta=0.05 * self.omega2[hold, 0],
+        )
 
     def test_short_transport_stays_finite_without_stray_field(self):
         solved = self.solved
@@ -122,7 +162,11 @@ class ControlVoltageTests(unittest.TestCase):
     def test_simulation_defaults_to_solved_electrode_voltages(self):
         settings = simulation_settings({"noise_std_Vm": 0.0, "seeds": (0,)})
         self.assertEqual(settings["force"], FORCE_ELECTRODE_VOLTAGES)
+        self.assertTrue(settings["diabatic"])
         self.assertEqual(force_line(settings), "force: solved DC electrode voltages")
+        self.assertIn("waveform acceleration", voltage_line(settings))
+        adiabatic = simulation_settings({"noise_std_Vm": 0.0, "seeds": (0,), "diabatic": False})
+        self.assertIn("gradient zero", voltage_line(adiabatic))
         with self.assertRaisesRegex(ValueError, "solved DC electrode voltages"):
             simulation_settings({"force": "harmonic_well", "noise_std_Vm": 0.0, "seeds": (0,)})
 
