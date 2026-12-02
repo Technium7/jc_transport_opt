@@ -6,8 +6,12 @@ Hessian match the transport target. The Hessian is the secular curvature
 in the path frame and is kept the same in the diabatic and adiabatic fits.
 The diabatic gradient is the electric field that produces the waveform
 acceleration at the design point, ``E = -(m/q) a_well``, after the RF
-pseudopotential is subtracted. The adiabatic fit zeros that field so the
-minimum sits on the path. The potential is the value produced by the
+pseudopotential is subtracted. That is the same target as
+``control_method == "trajectory"`` in PQEGroup/ion_transport
+(``helper_function/simulation_func.py`` ``traj_control``:
+``g_phi = -mass/charge * a``). The adiabatic fit zeros that field, matching
+``control_method == "adiabatic"`` (``g_phi = 0``). Hessian stays the
+secular curvature in both cases. The potential is the value produced by the
 gradient and Hessian fit at the first update, and that same value is
 required at every later update. Its row is scaled up to the field block,
 because a volt is otherwise lost beside the curvature rows. A penalty in
