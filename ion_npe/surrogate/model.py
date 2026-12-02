@@ -36,10 +36,13 @@ from .torch_compat import tensor_to_numpy, to_tensor
 from .layout import (
     E_REF_DEFAULT,
     JOINT_DIM,
+    LEGACY_JOINT_DIM,
     LOG_EPS,
     field_features,
     log_to_quanta,
     normalize_design,
+    pad_legacy_bounds,
+    pad_legacy_joint_rows,
     quanta_to_log,
 )
 
@@ -64,6 +67,12 @@ class SurrogateConfig:
     lambda_typical: float = 1.0
     lambda_scale: float = 1.0
     lambda_rank: float = 0.5
+    # Mean-ranker only.  The reference term learns log improvement relative
+    # to the current incumbent, which is substantially easier to extrapolate
+    # than the absolute cold-tail heating.
+    lambda_reference: float = 0.0
+    cold_quantile: float = 0.3
+    reliability_power: float = 1.0
     lambda_shape: float = 0.2
     lambda_cloud: float = 0.5
     lambda_quantile: float = 1.0
@@ -81,10 +90,13 @@ class SurrogateConfig:
             raise ValueError("the Gaussian copula is only defined for the gauss_lognorm head")
         for name in (
             "lambda_mean", "lambda_typical", "lambda_scale", "lambda_rank",
+            "lambda_reference", "reliability_power",
             "lambda_shape", "lambda_cloud", "lambda_quantile",
         ):
             if float(getattr(self, name)) < 0.0:
                 raise ValueError("{} must be non-negative".format(name))
+        if not 0.0 < float(self.cold_quantile) < 1.0:
+            raise ValueError("cold_quantile must lie strictly between zero and one")
 
 
 def build_encoder(config):
@@ -487,10 +499,11 @@ class SurrogatePredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = SurrogateNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], payload["log_eps"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], payload["log_eps"], device)
 
 
 class EnsemblePredictor(SurrogatePredictor):
@@ -667,10 +680,11 @@ class ShapePredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = ShapeNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], device)
 
 
 class MeanPredictor:
@@ -704,6 +718,9 @@ class MeanPredictor:
     def expected_total(self, design, sigma):
         return np.sum(self.arithmetic_mean(design, sigma), axis=-1)
 
+    def epistemic_total_std(self, design, sigma):
+        return None
+
     def save(self, path, extra=None):
         payload = {
             "kind": "mean",
@@ -725,10 +742,112 @@ class MeanPredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = MeanNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], device)
+
+
+class MeanEnsemblePredictor:
+    """Average of independent mean rankers; disagreement is epistemic."""
+
+    def __init__(self, members):
+        if len(members) < 2:
+            raise ValueError("a mean ensemble needs at least two members")
+        first = members[0]
+        self.members = list(members)
+        self.lower = first.lower
+        self.upper = first.upper
+        self.e_ref = first.e_ref
+        self.device = first.device
+        for member in self.members[1:]:
+            if not np.allclose(member.lower, first.lower) or not np.allclose(member.upper, first.upper):
+                raise ValueError("mean ensemble members disagree on normalization")
+            if abs(member.e_ref - first.e_ref) > 0.0:
+                raise ValueError("mean ensemble members disagree on field scaling")
+
+    @property
+    def config(self):
+        return self.members[0].config
+
+    def arithmetic_mean(self, design, sigma):
+        values = np.stack([member.arithmetic_mean(design, sigma) for member in self.members], axis=0)
+        return values.mean(axis=0)
+
+    def expected_total(self, design, sigma):
+        values = np.stack([member.expected_total(design, sigma) for member in self.members], axis=0)
+        return values.mean(axis=0)
+
+    def epistemic_total_std(self, design, sigma):
+        values = np.stack([member.expected_total(design, sigma) for member in self.members], axis=0)
+        return values.std(axis=0)
+
+    def save(self, directory, extra=None):
+        from pathlib import Path
+
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        for index, member in enumerate(self.members):
+            member.save(directory / "member_{}.pt".format(index), extra=extra if index == 0 else None)
+        torch.save(
+            {"kind": "mean_ensemble", "n_members": len(self.members)},
+            directory / "ensemble.pt",
+        )
+
+    @classmethod
+    def load(cls, directory, device=None):
+        from pathlib import Path
+
+        directory = Path(directory)
+        payload = torch.load(directory / "ensemble.pt", map_location="cpu", weights_only=False)
+        if payload.get("kind") != "mean_ensemble":
+            raise ValueError("expected a mean ensemble checkpoint")
+        members = [
+            MeanPredictor.load(directory / "member_{}.pt".format(index), device=device)
+            for index in range(int(payload["n_members"]))
+        ]
+        return cls(members)
+
+
+def expand_legacy_state_dict(state):
+    """Insert four return-gate inputs into a 20-parameter encoder checkpoint.
+
+    Extra columns start at zero so a mirrored four-gate vector keeps the old
+    prediction. Transformer identity rows for the new gates are zeros; the
+    field and CLS rows stay at the end.
+    """
+    state = {
+        key: value.clone() if torch.is_tensor(value) else value
+        for key, value in state.items()
+    }
+    old_in = LEGACY_JOINT_DIM + 2
+    new_in = JOINT_DIM + 2
+    weight = state.get("encoder.in_proj.weight")
+    if weight is not None and int(weight.shape[1]) != new_in:
+        if int(weight.shape[1]) != old_in:
+            raise ValueError(
+                "encoder.in_proj.weight has input width {}; expected {} or {}".format(
+                    int(weight.shape[1]), old_in, new_in
+                )
+            )
+        padded = weight.new_zeros(weight.shape[0], new_in)
+        padded[:, :LEGACY_JOINT_DIM] = weight[:, :LEGACY_JOINT_DIM]
+        padded[:, -2:] = weight[:, -2:]
+        state["encoder.in_proj.weight"] = padded
+    identity = state.get("encoder.identity.weight")
+    if identity is not None and int(identity.shape[0]) != new_in:
+        if int(identity.shape[0]) != old_in:
+            raise ValueError(
+                "encoder.identity.weight has {} rows; expected {} or {}".format(
+                    int(identity.shape[0]), old_in, new_in
+                )
+            )
+        padded = identity.new_zeros(new_in, identity.shape[1])
+        padded[:LEGACY_JOINT_DIM] = identity[:LEGACY_JOINT_DIM]
+        padded[-2:] = identity[-2:]
+        state["encoder.identity.weight"] = padded
+    return state
 
 
 def default_device():
@@ -752,7 +871,12 @@ def _batch(design, sigma):
     if len(sigma) != len(design):
         raise ValueError("designs and field amplitudes have different lengths")
     if design.shape[1] != JOINT_DIM:
-        raise ValueError("expected {} joint parameters, got {}".format(JOINT_DIM, design.shape[1]))
+        try:
+            design = pad_legacy_joint_rows(design)
+        except ValueError as exc:
+            raise ValueError(
+                "expected {} joint parameters, got {}".format(JOINT_DIM, design.shape[1])
+            ) from exc
     return design, sigma
 
 

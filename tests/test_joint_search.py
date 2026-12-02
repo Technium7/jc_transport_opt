@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from ion_npe.design import DesignSpace, expand_free_gates
+from ion_npe.design import DesignSpace, N_OUTBOUND_GATES, expand_free_gates
 from ion_npe.joint import (
     N_FREE_GATES, N_GATES, _bounds, _draw_gaussian, _field_seed, _gaussian_std, _latin_bounds, _range_mean,
     _pick_lowest, _unpack, project_joint_row,
@@ -16,13 +16,14 @@ class JointSearchTests(unittest.TestCase):
         scores = np.array([4.0, 0.5, 3.0, 0.2])
         self.assertEqual(_pick_lowest(scores, 2), [3, 1])
 
-    def test_search_stores_four_outbound_gates(self):
+    def test_search_stores_eight_waveform_gates(self):
         space = DesignSpace()
         self.assertEqual(N_GATES, 9)
-        self.assertEqual(N_FREE_GATES, 4)
+        self.assertEqual(N_FREE_GATES, 8)
+        self.assertEqual(N_OUTBOUND_GATES, 4)
         lower, upper = _bounds(space)
         self.assertEqual(len(lower), space.dim + N_FREE_GATES)
-        free = np.array([0.04, -0.01, 0.02, 0.01])
+        free = np.array([0.04, -0.01, 0.02, 0.01, 0.03, -0.02, 0.015, -0.005])
         design = _unpack(space, np.concatenate([space.nominal(), free]))
         out = design.gate_offsets
         np.testing.assert_allclose(out, expand_free_gates(free))
@@ -31,16 +32,29 @@ class JointSearchTests(unittest.TestCase):
         self.assertAlmostEqual(float(out[1]), -0.01)
         self.assertAlmostEqual(float(out[2]), 0.02)
         self.assertAlmostEqual(float(out[3]), 0.01)
-        self.assertAlmostEqual(float(out[5]), -0.01)
+        self.assertAlmostEqual(float(out[5]), 0.03)
+        self.assertAlmostEqual(float(out[8]), -0.005)
 
-    def test_a_saved_nine_gate_row_drops_the_mirror(self):
+    def test_a_saved_nine_gate_row_drops_the_center_and_keeps_both_sides(self):
         space = DesignSpace()
-        legacy = np.array([0.04, -0.01, 0.02, 0.01, 0.9, -0.01, -0.02, 0.01, -0.04])
+        legacy = np.array([0.04, -0.01, 0.02, 0.01, 0.9, 0.03, -0.02, 0.01, -0.05])
         row = project_joint_row(np.concatenate([space.nominal(), legacy]))
         self.assertEqual(len(row), space.dim + N_FREE_GATES)
-        np.testing.assert_allclose(row[-N_FREE_GATES:], [0.04, -0.01, 0.02, 0.01])
+        np.testing.assert_allclose(row[-N_FREE_GATES:], [0.04, -0.01, 0.02, 0.01, 0.03, -0.02, 0.01, -0.05])
         design = _unpack(space, row)
         self.assertEqual(float(design.gate_offsets[4]), 0.0)
+        self.assertAlmostEqual(float(design.gate_offsets[5]), 0.03)
+
+    def test_a_four_gate_row_is_padded_by_mirroring(self):
+        space = DesignSpace()
+        outbound = np.array([0.04, -0.01, 0.02, 0.01])
+        row = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        self.assertEqual(len(row), space.dim + 8)
+        np.testing.assert_allclose(row[-8:], [0.04, -0.01, 0.02, 0.01, -0.01, -0.02, 0.01, -0.04])
+        from ion_npe.surrogate.layout import JOINT_DIM, pad_legacy_joint_rows
+        self.assertEqual(JOINT_DIM, 24)
+        padded = pad_legacy_joint_rows(row[:20])
+        np.testing.assert_allclose(padded[0], row)
 
     def test_latin_box_is_a_neighborhood_of_the_nominal_path(self):
         space = DesignSpace()

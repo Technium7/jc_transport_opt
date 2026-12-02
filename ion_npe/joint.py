@@ -7,8 +7,8 @@ Height along the arm and through the bend, including the crossing, stays
 within 15 um of 50 um. The start and the end stay at 50 um. The free
 trajectory coordinates are the bend radius and the seven height controls.
 ``(a, b)`` stays at ``(3, 1.5)``.
-The waveform coordinates are the four outbound gates. The center gate stays
-at 0, and the return half is their mirror.
+The waveform coordinates are eight gates: four outbound and four return.
+The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
 """
 
 from pathlib import Path
@@ -20,6 +20,8 @@ from .dataset import design_is_admissible
 from .design import (
     DesignSpace,
     N_FREE_GATES,
+    N_OUTBOUND_GATES,
+    N_SPLINE_GATES,
     expand_free_gates,
     free_gate_offsets,
 )
@@ -35,9 +37,9 @@ from .simulate import (
 from .active import active_ranking
 from .train import finetune, train_predictor
 
-# The spline has nine interior gates. The search stores the four outbound
-# gates. The center gate is fixed, and the return half mirrors them.
-N_GATES = 2 * N_FREE_GATES + 1
+# The spline has nine interior gates. The search stores eight of them
+# (outbound and return). The center gate is fixed at 0.
+N_GATES = N_SPLINE_GATES
 GATE_LIMIT = 0.10
 
 
@@ -99,23 +101,21 @@ def _std(space, lower, upper, gate_std):
 
 
 def project_joint_row(row):
-    """Joint search vector: the design, then the four outbound gates.
+    """Joint search vector: the design, then eight waveform gates.
 
-    A saved row that still carries all nine spline gates is reduced. The
-    center gate is dropped and the return half is not stored again.
+    Legacy rows with four outbound gates are padded by mirroring the return
+    half. A nine-gate spline drops the center gate and keeps both sides.
     """
     values = np.asarray(row, dtype=float).reshape(-1)
     dim = DesignSpace().dim
-    if values.size == dim + N_GATES:
-        gates = free_gate_offsets(values[dim:])
-    elif values.size == dim + N_FREE_GATES:
-        gates = free_gate_offsets(values[dim:])
-    else:
+    n_gate = values.size - dim
+    if n_gate not in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
         raise ValueError(
-            "joint vector must have length {} or {}, got {}".format(
-                dim + N_FREE_GATES, dim + N_GATES, values.size
+            "joint vector must have length {}, {}, or {}, got {}".format(
+                dim + N_OUTBOUND_GATES, dim + N_FREE_GATES, dim + N_SPLINE_GATES, values.size
             )
         )
+    gates = free_gate_offsets(values[dim:])
     return np.concatenate([values[:dim], gates])
 
 
@@ -139,7 +139,7 @@ def _saved_gates():
     if not path.exists():
         return np.zeros(N_FREE_GATES)
     gates = np.asarray(np.load(path)["best_offsets"], dtype=float).reshape(-1)
-    if gates.size not in (N_FREE_GATES, N_GATES):
+    if gates.size not in (N_OUTBOUND_GATES, N_FREE_GATES, N_GATES):
         return np.zeros(N_FREE_GATES)
     return free_gate_offsets(gates)
 
@@ -849,7 +849,9 @@ def optimize_joint(
         heating_line(simulate_kwargs),
         "start and end height: fixed at 50 um",
         "height controls: seven, from the start to the crossing, return is the mirror",
-        "free waveform gates: {}".format(N_FREE_GATES),
+        "free waveform gates: {} (outbound {} and return {}; center fixed)".format(
+            N_FREE_GATES, N_OUTBOUND_GATES, N_FREE_GATES - N_OUTBOUND_GATES
+        ),
         "training designs: {}".format(int(n_train)),
         "gaussian varied designs: {}".format(len(latin)),
         "junction unit std: {:.3f}".format(float(unit[:, :8].std())),
