@@ -243,11 +243,14 @@ def _cmd_sweep(args):
 def _cmd_field_cem(args):
     from .surrogate.search import optimize_at_field
 
+    init = args.init
+    if init in (None, "", "none", "random"):
+        init = None
     optimize_at_field(
         args.out,
         args.data,
         sigma=args.noise,
-        init_weights=args.init or None,
+        init_weights=init,
         iterations=args.iterations,
         n_screen=args.screen,
         n_simulate=args.simulate,
@@ -455,7 +458,7 @@ def main(argv=None):
     )
     field_cem.add_argument(
         "--init", type=str, default="results/surrogate_by_amp/transformer_gauss_lognorm.pt",
-        help="checkpoint to start from; later rounds continue from the previous fit",
+        help="checkpoint to start from; later rounds continue from the previous fit. none or random skips it (needed at 100 m/s, where 7.5 m/s heating heads do not transfer)",
     )
     field_cem.add_argument("--iterations", type=int, default=4, help="cross-entropy rounds after the first fit")
     field_cem.add_argument("--screen", type=int, default=1000, help="candidates scored by the surrogate each round")

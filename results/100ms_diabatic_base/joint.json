@@ -1,0 +1,22 @@
+{
+  "out": "results/100ms_diabatic_base/joint.npz",
+  "source": "results/field_by_amp/noise_10/joint.npz",
+  "include": [
+    "results/100ms_fixed_height_diabatic/joint.npz"
+  ],
+  "n": 336,
+  "n_include": 88,
+  "n_resim": 248,
+  "n_failed": 7,
+  "speed_m_s": 100.0,
+  "noise_std_Vm": 10.0,
+  "diabatic": true,
+  "fix_height": true,
+  "best_total": 245.52866905271782,
+  "median_total": 21315.463211211954,
+  "p90_total": 468997.2386932204,
+  "worst_total": 110730400028.11186,
+  "n_above_1e4": 222,
+  "n_above_1e6": 26,
+  "n_above_1e8": 19
+}

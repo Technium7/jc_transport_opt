@@ -8,7 +8,7 @@ from ion_npe.design import DesignSpace, expand_free_gates
 from ion_npe.constants import ION_HEIGHT
 from ion_npe.joint import (
     N_FREE_GATES, N_GATES, _bounds, _draw, _draw_gaussian, _field_seed, _gaussian_std, _latin_bounds, _range_mean,
-    _pick_lowest, _std, _unpack, height_pin_columns, project_joint_row,
+    _pick_lowest, _std, _unpack, height_pin_columns, pin_height_rows, project_joint_row,
 )
 
 
@@ -90,6 +90,9 @@ class JointSearchTests(unittest.TestCase):
         np.testing.assert_allclose(drawn[:, pinned], ION_HEIGHT)
         gauss = _draw_gaussian(np.random.default_rng(2), 20, mean, lower, upper, space, pinned=pinned)
         np.testing.assert_allclose(gauss[:, pinned], ION_HEIGHT)
+        varied = np.vstack([mean, drawn[0]])
+        varied[:, pinned] = ION_HEIGHT + 0.25
+        np.testing.assert_allclose(pin_height_rows(varied, space)[:, pinned], ION_HEIGHT)
 
 
 if __name__ == "__main__":

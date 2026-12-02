@@ -6,6 +6,8 @@
 #
 #   sbatch scripts/mehta.sbatch nearby -o outputs/electrodes --noise 0 --seeds 0 \
 #       -n 2000 --per-round 1000 --iterations 3 --epochs 40 --lbfgs 15
+# 100 m/s diabatic: scripts/submit_fixed_height_workflow.sh (passes --speed 100 --diabatic --fix-height).
+# Override the checkout with PROJECT_DIR.
 #SBATCH --job-name=ion-npe
 #SBATCH --account=mehta
 #SBATCH --partition=mehta
@@ -23,8 +25,8 @@ if [[ $# -lt 1 ]]; then
   exit 2
 fi
 
-cd /share/mehta/zx296/jc_transport_opt
-mkdir -p /share/mehta/zx296/slurm_jobs
+cd "${PROJECT_DIR:-/share/mehta/zx296/jc_transport_opt}"
+mkdir -p /share/mehta/zx296/slurm_jobs 2>/dev/null || mkdir -p logs
 
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1

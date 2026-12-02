@@ -1,0 +1,12 @@
+100 m/s diabatic transformer field-cem (GitHub CLI, not cluster QD).
+
+source: results/100ms_diabatic_base/joint.npz (336 rows: 88 local CEM + 248 resimulated 10 V/m geometries, heights pinned)
+command: python -m ion_npe field-cem --data results/100ms_diabatic_base/joint.npz --init none --speed 100 --noise 10 --heating end --diabatic --fix-height --iterations 4 --screen 512 --simulate 24 --epochs 20 --patience 8 --seed 80
+physics: 100 m/s, diabatic voltages, 50 um pin, 10 V/m, 20 seeds, 100 ns holds
+
+best total quanta: 245.529  origin train (the numpy-MLP CEM winner already in the start cache)
+best new CEM total: 274.111  origin cem-elite
+designs simulated after start: 96
+designs in the archive: 432
+
+The surrogate trains (val loss 31 -> 21) but the ranker collapses: round-1 predictions sit near 2.4e4, round-4 near 1.3e4, while true heating of those picks spans 274 to 6e4. It does not beat the 88-design numpy CEM. 7.5 m/s geometries resimulated at 100 m/s have median 3.9e4 and 19 ejections >1e8; none beat 246.

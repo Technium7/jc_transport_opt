@@ -166,6 +166,16 @@ def height_pin_columns(space=None):
     )
 
 
+def pin_height_rows(rows, space=None):
+    """Copy ``rows`` and set ``h0_z`` through ``h6_z`` to 50 um."""
+    pinned = np.asarray(rows, dtype=float).copy()
+    if pinned.ndim == 1:
+        pinned = pinned.reshape(1, -1)
+    cols = height_pin_columns(space)
+    pinned[:, cols] = ION_HEIGHT
+    return pinned
+
+
 def _draw(rng, n, mean, std, lower, upper, space, pinned=None):
     """Draw an admissible diagonal Gaussian. ``pinned`` columns stay at 50 um."""
     if pinned is not None:
