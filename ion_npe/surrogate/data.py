@@ -18,6 +18,8 @@ import numpy as np
 from .layout import (
     JOINT_DIM,
     legal_bounds,
+    pad_legacy_bounds,
+    pad_legacy_joint_rows,
     quanta_to_log,
 )
 
@@ -93,10 +95,16 @@ def load_field_data(paths, amplitudes=None):
         if "quanta" not in archive.files or ("rows" not in archive.files and "x" not in archive.files):
             continue
         rows = np.asarray(archive["rows"] if "rows" in archive.files else archive["x"], dtype=np.float64)
+        if rows.ndim == 2 and rows.shape[1] != JOINT_DIM:
+            try:
+                rows = pad_legacy_joint_rows(rows)
+            except ValueError:
+                pass
         if rows.ndim != 2 or rows.shape[1] != JOINT_DIM:
             raise ValueError(
                 "{} has design shape {}. This surrogate expects the current {}-parameter "
-                "joint vector (8 junction, cross_s, 7 heights, 4 gates).".format(
+                "joint vector (8 junction, cross_s, 7 heights, 8 gates). "
+                "20-parameter four-gate archives are padded by mirroring the return half.".format(
                     path, rows.shape, JOINT_DIM
                 )
             )
@@ -360,6 +368,11 @@ def _archive_bounds(archive, path, dim):
         upper = np.asarray(archive["upper"], dtype=np.float64).reshape(-1)
         if lower.size == dim and upper.size == dim:
             return lower, upper
+        if dim == JOINT_DIM:
+            try:
+                return pad_legacy_bounds(lower, upper)
+            except ValueError:
+                pass
     parent = Path(path).parent.parent / "designs.npz"
     sibling = Path(path).with_name("designs.npz")
     for candidate in (sibling, parent):
@@ -372,6 +385,11 @@ def _archive_bounds(archive, path, dim):
             upper = np.asarray(extra["upper"], dtype=np.float64).reshape(-1)
             if lower.size == dim and upper.size == dim:
                 return lower, upper
+            if dim == JOINT_DIM:
+                try:
+                    return pad_legacy_bounds(lower, upper)
+                except ValueError:
+                    pass
     return None
 
 

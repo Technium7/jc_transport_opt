@@ -59,6 +59,19 @@ class TrajectoryTests(unittest.TestCase):
         distance = s_of_tau(tau, design.curves, design.n_time_gates, gates)
         np.testing.assert_allclose(distance + distance[::-1], 1.0, atol=1e-8)
 
+    def test_return_gates_need_not_mirror_the_outbound_half(self):
+        design = DesignSpace().nominal_design()
+        design.gate_offsets = np.array([
+            0.04, -0.02, 0.03, 0.01, 0.0, 0.02, -0.01, 0.04, -0.03,
+        ])
+        gates = design.gate_offsets
+        self.assertEqual(float(gates[4]), 0.0)
+        self.assertAlmostEqual(float(gates[5]), 0.02)
+        self.assertNotAlmostEqual(float(gates[3]), -float(gates[5]))
+        tau = np.linspace(0.0, 1.0, 241)
+        distance = s_of_tau(tau, design.curves, design.n_time_gates, gates)
+        self.assertFalse(np.allclose(distance + distance[::-1], 1.0, atol=1e-6))
+
     def test_a_large_gate_shift_is_rejected(self):
         from ion_npe.schedule import schedule_is_admissible
 

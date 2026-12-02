@@ -36,10 +36,13 @@ from .torch_compat import tensor_to_numpy, to_tensor
 from .layout import (
     E_REF_DEFAULT,
     JOINT_DIM,
+    LEGACY_JOINT_DIM,
     LOG_EPS,
     field_features,
     log_to_quanta,
     normalize_design,
+    pad_legacy_bounds,
+    pad_legacy_joint_rows,
     quanta_to_log,
 )
 
@@ -487,10 +490,11 @@ class SurrogatePredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = SurrogateNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], payload["log_eps"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], payload["log_eps"], device)
 
 
 class EnsemblePredictor(SurrogatePredictor):
@@ -667,10 +671,11 @@ class ShapePredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = ShapeNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], device)
 
 
 class MeanPredictor:
@@ -725,10 +730,51 @@ class MeanPredictor:
         allowed = {item.name for item in fields(SurrogateConfig)}
         config = SurrogateConfig(**{key: value for key, value in payload["config"].items() if key in allowed})
         model = MeanNet(config)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         if device is None:
             device = default_device()
-        return cls(model, payload["lower"], payload["upper"], payload["e_ref"], device)
+        lower, upper = pad_legacy_bounds(payload["lower"], payload["upper"])
+        return cls(model, lower, upper, payload["e_ref"], device)
+
+
+def expand_legacy_state_dict(state):
+    """Insert four return-gate inputs into a 20-parameter encoder checkpoint.
+
+    Extra columns start at zero so a mirrored four-gate vector keeps the old
+    prediction. Transformer identity rows for the new gates are zeros; the
+    field and CLS rows stay at the end.
+    """
+    state = {
+        key: value.clone() if torch.is_tensor(value) else value
+        for key, value in state.items()
+    }
+    old_in = LEGACY_JOINT_DIM + 2
+    new_in = JOINT_DIM + 2
+    weight = state.get("encoder.in_proj.weight")
+    if weight is not None and int(weight.shape[1]) != new_in:
+        if int(weight.shape[1]) != old_in:
+            raise ValueError(
+                "encoder.in_proj.weight has input width {}; expected {} or {}".format(
+                    int(weight.shape[1]), old_in, new_in
+                )
+            )
+        padded = weight.new_zeros(weight.shape[0], new_in)
+        padded[:, :LEGACY_JOINT_DIM] = weight[:, :LEGACY_JOINT_DIM]
+        padded[:, -2:] = weight[:, -2:]
+        state["encoder.in_proj.weight"] = padded
+    identity = state.get("encoder.identity.weight")
+    if identity is not None and int(identity.shape[0]) != new_in:
+        if int(identity.shape[0]) != old_in:
+            raise ValueError(
+                "encoder.identity.weight has {} rows; expected {} or {}".format(
+                    int(identity.shape[0]), old_in, new_in
+                )
+            )
+        padded = identity.new_zeros(new_in, identity.shape[1])
+        padded[:LEGACY_JOINT_DIM] = identity[:LEGACY_JOINT_DIM]
+        padded[-2:] = identity[-2:]
+        state["encoder.identity.weight"] = padded
+    return state
 
 
 def default_device():
@@ -752,7 +798,12 @@ def _batch(design, sigma):
     if len(sigma) != len(design):
         raise ValueError("designs and field amplitudes have different lengths")
     if design.shape[1] != JOINT_DIM:
-        raise ValueError("expected {} joint parameters, got {}".format(JOINT_DIM, design.shape[1]))
+        try:
+            design = pad_legacy_joint_rows(design)
+        except ValueError as exc:
+            raise ValueError(
+                "expected {} joint parameters, got {}".format(JOINT_DIM, design.shape[1])
+            ) from exc
     return design, sigma
 
 

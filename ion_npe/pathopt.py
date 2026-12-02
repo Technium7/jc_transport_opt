@@ -11,7 +11,14 @@ from pathlib import Path
 import numpy as np
 
 from .dataset import design_is_admissible
-from .design import DesignSpace, N_FREE_GATES, expand_free_gates, free_gate_offsets
+from .design import (
+    DesignSpace,
+    N_FREE_GATES,
+    N_OUTBOUND_GATES,
+    N_SPLINE_GATES,
+    expand_free_gates,
+    free_gate_offsets,
+)
 from .schedule import schedule_is_admissible
 from .simulate import simulation_settings, total_heating
 from .train import train_predictor
@@ -95,7 +102,7 @@ def optimize_trajectory(
     saved = Path("outputs/schedule/schedule.npz")
     if saved.exists():
         loaded = np.asarray(np.load(saved)["best_offsets"], dtype=float).reshape(-1)
-        if loaded.size in (N_FREE_GATES, 2 * N_FREE_GATES + 1):
+        if loaded.size in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
             best_gates = free_gate_offsets(loaded)
         else:
             best_gates = np.zeros(N_FREE_GATES)

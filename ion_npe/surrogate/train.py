@@ -19,7 +19,16 @@ from .data import field_sample_weights, quanta_to_log, split_payload
 from .layout import field_features, normalize_design
 from .factorized import factorized_objective, mean_objective, shape_objective
 from .heads import mixture_nll
-from .model import MeanNet, MeanPredictor, ShapeNet, ShapePredictor, SurrogateNet, SurrogatePredictor, default_device
+from .model import (
+    MeanNet,
+    MeanPredictor,
+    ShapeNet,
+    ShapePredictor,
+    SurrogateNet,
+    SurrogatePredictor,
+    default_device,
+    expand_legacy_state_dict,
+)
 from .torch_compat import tensor_to_numpy, to_tensor
 
 
@@ -74,7 +83,7 @@ def train_surrogate(
     best_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
     if init_weights:
         payload = torch.load(init_weights, map_location="cpu", weights_only=False)
-        model.load_state_dict(payload["state_dict"])
+        model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
         model.to(device)
         best_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
     if resume:
@@ -609,7 +618,7 @@ def _balanced_nll(model, pack, device):
 
 def _resume(path, model, optimizer, scheduler, device):
     payload = torch.load(path, map_location="cpu", weights_only=False)
-    model.load_state_dict(payload["state_dict"])
+    model.load_state_dict(expand_legacy_state_dict(payload["state_dict"]))
     model.to(device)
     history = payload.get("history", {"train": [], "val": []})
     if "optimizer" in payload:
