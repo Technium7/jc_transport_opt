@@ -68,10 +68,13 @@ def prepare(discovery, base, out, top=2, handoff=None):
                     handoff_mean = None
                 ranking.append((ranking_score, str(name), best, members, handoff_mean))
         ranking.sort()
-        if len(ranking) < int(top):
-            raise ValueError("only {} completed discovery regions are available".format(len(ranking)))
+        if int(top) < 1:
+            raise ValueError("top must be positive")
+        if not ranking:
+            raise ValueError("no completed discovery regions are available")
+        take = min(int(top), len(ranking))
         manifest = []
-        for rank, (_ranking_score, name, best_index, members, handoff_mean) in enumerate(ranking[:int(top)]):
+        for rank, (_ranking_score, name, best_index, members, handoff_mean) in enumerate(ranking[:take]):
             keep = np.unique(np.concatenate((np.arange(base_count, dtype=int), members)))
             payload = {}
             for key in source.files:

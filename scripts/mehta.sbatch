@@ -23,7 +23,7 @@ if [[ $# -lt 1 ]]; then
   exit 2
 fi
 
-cd /share/mehta/zx296/jc_transport_opt
+cd /share/mehta/zx296/jc_transport_opt_100ms_fixqd
 mkdir -p /share/mehta/zx296/slurm_jobs
 
 export OMP_NUM_THREADS=1
