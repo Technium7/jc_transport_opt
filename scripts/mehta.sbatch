@@ -23,9 +23,21 @@ if [[ $# -lt 1 ]]; then
   exit 2
 fi
 
-cd /share/mehta/zx296/jc_transport_opt
+PROJECT_DIR="${ION_NPE_ROOT:-${SLURM_SUBMIT_DIR}}"
+PYTHON="${ION_NPE_PYTHON:-${PROJECT_DIR}/.venv/bin/python}"
+if [[ ! -x "${PYTHON}" ]]; then
+  PYTHON=/share/mehta/zx296/jc_transport_opt/.venv/bin/python
+fi
+required="${ION_NPE_REQUIRED_FILE:-}"
+if [[ -n "${required}" && ! -e "${required}" ]]; then
+  echo "skipping: missing ${required}"
+  exit 0
+fi
+
+cd "${PROJECT_DIR}"
 mkdir -p /share/mehta/zx296/slurm_jobs
 
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
@@ -36,12 +48,13 @@ export ION_FARM_DIR="${PWD}/outputs/farm/${SLURM_JOB_ID}"
 mkdir -p "${ION_NPE_FARM}" "${ION_FARM_DIR}"
 
 echo "host $(hostname)  nodes ${SLURM_NNODES}  tasks ${SLURM_NTASKS}  start $(date)"
+echo "code ${PROJECT_DIR}  python ${PYTHON}"
 echo "command: ion_npe $*"
 
 # The batch shell only waits. --overlap lets every allocated task use this step.
 srun --overlap --ntasks="${SLURM_NTASKS}" \
   --ntasks-per-node="${SLURM_NTASKS_PER_NODE:-${SLURM_NTASKS}}" \
   --cpus-per-task=1 --cpu-bind=cores \
-  "${PWD}/.venv/bin/python" -u -m ion_npe "$@"
+  "${PYTHON}" -u -m ion_npe "$@"
 
 echo "finished $(date)"
