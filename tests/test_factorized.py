@@ -31,10 +31,45 @@ from ion_npe.surrogate.factorized import (
 )
 from ion_npe.surrogate.layout import legal_bounds
 from ion_npe.surrogate.model import ShapeNet, SurrogateConfig, SurrogateNet, SurrogatePredictor
-from ion_npe.surrogate.train import train_surrogate
+from ion_npe.surrogate.train import _balanced_loader, train_mean_ensemble, train_surrogate
 
 
 class FactorizedDistributionTests(unittest.TestCase):
+    def test_replay_loader_reserves_target_field_fraction(self):
+        sigma = torch.tensor([10.0] * 5 + [1.0] * 4 + [2.0] * 3)
+        index = torch.arange(len(sigma))
+        loader = _balanced_loader(
+            (index,), sigma, batch_size=1000, seed=7,
+            target_sigma=10.0, target_fraction=0.5, samples_per_epoch=10000,
+        )
+        sampled = torch.cat([batch[0] for batch in loader]).numpy()
+        labels = sigma.numpy()[sampled]
+        self.assertAlmostEqual(float(np.mean(labels == 10.0)), 0.5, delta=0.02)
+        self.assertAlmostEqual(float(np.mean(labels == 1.0)), 0.25, delta=0.02)
+        self.assertAlmostEqual(float(np.mean(labels == 2.0)), 0.25, delta=0.02)
+
+    def test_reference_loss_ignores_replay_fields(self):
+        quanta = torch.tensor([
+            [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]],
+            [[4.0, 4.0, 4.0], [4.0, 4.0, 4.0]],
+        ])
+        mask = torch.ones((2, 2), dtype=torch.bool)
+        sigma = torch.tensor([10.0, 5.0])
+        reference = {"mean": torch.ones((2, 3)), "typical": torch.ones((2, 3))}
+
+        def score(replay_prediction):
+            mean = torch.tensor([[1.5, 1.5, 1.5], [replay_prediction] * 3])
+            pred = {"mean": mean, "typical": mean}
+            loss, _pair = mean_objective(
+                pred, quanta, mask, sigma,
+                lambda_mean=0.0, lambda_typical=0.0,
+                reference_pred=reference, reference_total=3.0,
+                lambda_reference=1.0, reference_sigma=10.0,
+            )
+            return float(loss)
+
+        self.assertAlmostEqual(score(2.0), score(200.0), places=12)
+
     def test_each_component_has_unit_mean(self):
         rng = np.random.default_rng(0)
         scale = np.array([[0.15, 0.4, 1.2]])
@@ -289,6 +324,81 @@ class FactorizedDistributionTests(unittest.TestCase):
         loss, _pair = mean_objective(pred, quanta, mask)
         loss.backward()
         self.assertTrue(torch.isfinite(pred["mean"].grad).all())
+
+    def test_mean_loss_downweights_a_partial_seed_panel(self):
+        quanta = torch.ones(2, 4, 3, dtype=torch.float64)
+        mask = torch.tensor([[True, False, False, False], [True, True, True, True]])
+        bad_partial = {
+            "mean": torch.tensor([[4.0, 4.0, 4.0], [1.0, 1.0, 1.0]], dtype=torch.float64),
+            "typical": torch.ones(2, 3, dtype=torch.float64),
+        }
+        bad_complete = {
+            "mean": torch.tensor([[1.0, 1.0, 1.0], [4.0, 4.0, 4.0]], dtype=torch.float64),
+            "typical": torch.ones(2, 3, dtype=torch.float64),
+        }
+        partial_loss, _ = mean_objective(
+            bad_partial, quanta, mask, lambda_typical=0.0, reliability_power=1.0,
+        )
+        complete_loss, _ = mean_objective(
+            bad_complete, quanta, mask, lambda_typical=0.0, reliability_power=1.0,
+        )
+        self.assertLess(float(partial_loss), float(complete_loss))
+
+    def test_mean_reference_loss_prefers_correct_relative_improvement(self):
+        quanta = torch.tensor([
+            [[1.0, 1.0, 1.0]],
+            [[2.0, 2.0, 2.0]],
+        ], dtype=torch.float64)
+        mask = torch.ones(2, 1, dtype=torch.bool)
+        reference = {"mean": torch.ones(2, 3, dtype=torch.float64)}
+        correct = {"mean": torch.tensor([[1.0] * 3, [2.0] * 3], dtype=torch.float64),
+                   "typical": torch.ones(2, 3, dtype=torch.float64)}
+        reversed_pred = {"mean": torch.tensor([[2.0] * 3, [1.0] * 3], dtype=torch.float64),
+                         "typical": torch.ones(2, 3, dtype=torch.float64)}
+        correct_loss, _ = mean_objective(
+            correct, quanta, mask, lambda_mean=0.0, lambda_typical=0.0,
+            reference_pred=reference, reference_total=3.0, lambda_reference=1.0,
+        )
+        reversed_loss, _ = mean_objective(
+            reversed_pred, quanta, mask, lambda_mean=0.0, lambda_typical=0.0,
+            reference_pred=reference, reference_total=3.0, lambda_reference=1.0,
+        )
+        self.assertLess(float(correct_loss), float(reversed_loss))
+
+    def test_mean_ensemble_training_smoke(self):
+        lower, upper = legal_bounds()
+        rng = np.random.default_rng(17)
+        design = rng.uniform(lower, upper, size=(12, lower.size))
+        sigma = np.full(12, 10.0)
+        level = 0.5 + (design[:, 0] - lower[0]) / (upper[0] - lower[0])
+        quanta = np.repeat(level[:, None, None], 4, axis=1) * np.ones((1, 1, 3))
+        table = FieldTable(
+            design=design, sigma=sigma, quanta=quanta,
+            valid=np.ones(quanta.shape[:2], dtype=bool),
+            lower=lower, upper=upper,
+            source=np.array(["synthetic"] * len(design)), info={},
+        )
+        split = SplitTable(
+            table=table, train=np.arange(8), val=np.arange(8, 12),
+            test=np.arange(8, 12), interp=np.array([], dtype=int),
+            groups=np.arange(len(design)), holdout_fields=np.array([]), seed=0,
+            key_decimals=5, train_mean=np.zeros(lower.size), train_std=np.ones(lower.size),
+        )
+        config = SurrogateConfig(
+            arch="mlp", head="gauss_lognorm", hidden=8, n_blocks=1,
+            dropout=0.0, lambda_rank=0.5, lambda_reference=1.0,
+        )
+        ensemble = train_mean_ensemble(
+            split, config, n_members=2, epochs=1, batch_size=4,
+            patience=0, seed=3, device="cpu", log_every=0,
+            reference_design=design[0], reference_total=float(quanta[0].sum(axis=-1).mean()),
+        )
+        total = ensemble.expected_total(design[:3], sigma[:3])
+        uncertainty = ensemble.epistemic_total_std(design[:3], sigma[:3])
+        self.assertEqual(total.shape, (3,))
+        self.assertTrue(np.isfinite(total).all())
+        self.assertTrue(np.isfinite(uncertainty).all())
+        self.assertTrue(np.all(uncertainty >= 0.0))
 
     def test_network_learns_a_gaussian_to_lognormal_transition(self):
         lower, upper = legal_bounds()
