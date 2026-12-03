@@ -8,7 +8,7 @@ from ion_npe.design import DesignSpace, N_OUTBOUND_GATES, expand_free_gates
 from ion_npe.joint import (
     N_FREE_GATES, N_GATES, _admissible, _bounds, _draw_gaussian, _field_seed, _gaussian_std,
     _latin_bounds, _pin_heights, _range_mean, _pick_lowest, _unpack, project_joint_row,
-    resample_return_gates, return_is_mirrored,
+    resample_heights, resample_return_gates, return_is_mirrored,
 )
 
 
@@ -135,6 +135,21 @@ class JointSearchTests(unittest.TestCase):
         pinned = _pin_heights(row, space)
         z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
         np.testing.assert_allclose(pinned[z_index], ION_HEIGHT)
+
+    def test_resample_heights_stays_inside_a_one_micron_cap(self):
+        from ion_npe.constants import ION_HEIGHT, L_SCALE
+
+        space = DesignSpace(height_cap_m=1e-6)
+        row = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)])
+        varied = resample_heights(row, np.random.default_rng(4), n=12, height_cap_m=1e-6)
+        self.assertEqual(varied.shape[0], 12)
+        columns = [index for index, name in enumerate(space.names) if name.endswith("_z")]
+        deviation_m = np.max(np.abs(varied[:, columns] - ION_HEIGHT)) * L_SCALE
+        self.assertLessEqual(float(deviation_m), 1e-6 + 1e-12)
+        np.testing.assert_allclose(
+            np.delete(varied, columns, axis=1),
+            np.repeat(np.delete(row, columns)[None, :], 12, axis=0),
+        )
 
 
 if __name__ == "__main__":

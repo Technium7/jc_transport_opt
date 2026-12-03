@@ -33,7 +33,12 @@ from .constants import L_SCALE, NOISE_SEEDS, NOISE_STD_VM, SIM_DT, TRANSPORT_SPE
 from .dataset import Dataset, collect_dataset
 from .design import DesignSpace
 from .demo import run_demo
-from .joint import collect_independent_return, collect_noise_sweep, optimize_joint
+from .joint import (
+    collect_independent_return,
+    collect_noise_sweep,
+    collect_variable_height,
+    optimize_joint,
+)
 from .local import optimize_local
 from .pathopt import optimize_trajectory
 from .plotting import plot_archive_winner, plot_trajectory
@@ -148,6 +153,18 @@ def _cmd_collect_joint(args):
         simulate_kwargs=_physics(args),
         fix_height=args.fix_height,
         limit=args.limit,
+    )
+
+
+def _cmd_collect_height(args):
+    collect_variable_height(
+        args.out,
+        args.source,
+        include=tuple(args.include or ()),
+        n=args.n,
+        seed=args.seed,
+        height_cap_m=args.height_cap_um * 1e-6,
+        simulate_kwargs=_physics(args),
     )
 
 
@@ -335,6 +352,7 @@ def _cmd_field_cem(args):
         audit_margin=args.audit_margin,
         audit_candidates_per_group=args.audit_candidates_per_group,
         fix_height=args.fix_height,
+        height_cap_m=None if args.height_cap_um is None else args.height_cap_um * 1e-6,
         init_weights=init,
         iterations=args.iterations,
         n_screen=args.screen,
@@ -452,6 +470,31 @@ def main(argv=None):
         help="pin the seven path-height controls at 50 um",
     )
     collect_joint.set_defaults(func=_cmd_collect_joint)
+
+    collect_height = sub.add_parser(
+        "collect-height",
+        help="resimulate existing geometries with path-height controls varied inside a cap",
+    )
+    _add_physics(collect_height)
+    collect_height.add_argument(
+        "--source", required=True,
+        help="joint archive whose junction, bend radius, and waveform are reused",
+    )
+    collect_height.add_argument(
+        "--include", action="append", default=[],
+        help="already-simulated archive to keep (repeatable)",
+    )
+    collect_height.add_argument("-o", "--out", type=str, required=True)
+    collect_height.add_argument(
+        "-n", type=int, default=2000,
+        help="new height-varied designs to simulate, coldest source rows first",
+    )
+    collect_height.add_argument("--seed", type=int, default=300)
+    collect_height.add_argument(
+        "--height-cap-um", type=float, default=1.0,
+        help="max |z-50 um| for the seven path-height controls, micrometres",
+    )
+    collect_height.set_defaults(func=_cmd_collect_height)
 
     plot_winner = sub.add_parser(
         "plot-winner",
@@ -796,6 +839,10 @@ def main(argv=None):
     field_cem.add_argument(
         "--fix-height", action="store_true",
         help="hold the seven path-height controls at 50 um and optimize the junction, bend radius, and waveform",
+    )
+    field_cem.add_argument(
+        "--height-cap-um", type=float, default=None,
+        help="max |z-50 um| for free path-height controls, micrometres; default is 15 um",
     )
     field_cem.add_argument("--epochs", type=int, default=40)
     field_cem.add_argument("--patience", type=int, default=10)
