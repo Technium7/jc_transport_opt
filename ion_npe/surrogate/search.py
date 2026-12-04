@@ -30,6 +30,7 @@ from ion_npe.joint import (
 from ion_npe.plotting import plot_best_design, plot_trajectory
 from ion_npe.simulate import simulation_settings, total_heating
 from ion_npe.surrogate.acquisition import select_batch, select_hybrid_batch
+from ion_npe.surrogate.novelty import elite_novelty_radius
 from ion_npe.surrogate.data import load_field_data, make_split, split_payload
 from ion_npe.surrogate.delta import train_seed_delta_ensemble
 from ion_npe.surrogate.model import SurrogateConfig
@@ -511,7 +512,10 @@ def optimize_at_field(
                         rng, screen_elite, mean, std, lower, upper, space, pinned=pinned,
                     )
                     elite_tag = "cem-elite"
-                clouds.append((elite_pool, elite_tag, n_elite, 0.03, best_index))
+                clouds.append((
+                    elite_pool, elite_tag, n_elite,
+                    elite_novelty_radius(max(round_scales)), best_index,
+                ))
             local_take = _integer_split(n_best, len(round_scales))
             local_screen = _integer_split(screen_best, len(round_scales))
             for scale_index, (scale, take, screen_count) in enumerate(zip(
