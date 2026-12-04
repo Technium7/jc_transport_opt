@@ -69,6 +69,8 @@ def prepare(discovery, base, out, top=2, handoff=None):
                     handoff_mean = None
                 ranking.append((ranking_score, str(name), best, members, handoff_mean))
         ranking.sort()
+        if int(top) < 1:
+            raise ValueError("top must be positive")
         if not ranking:
             raise ValueError("no completed discovery regions are available")
         n_keep = min(int(top), len(ranking))

@@ -305,15 +305,60 @@ def resample_return_gates(rows, rng, n_per_row=1, max_tries=160, fix_height=True
     return np.vstack(drawn)
 
 
+def resample_heights(rows, rng, n=2000, height_cap_m=1e-6, max_tries=160):
+    """Keep junction, bend radius, and gates; redraw the seven height controls.
+
+    Heights are a clipped Gaussian at 50 um, inside ``height_cap_m``. Cold
+    source rows are reused first when ``rows`` is already heating-sorted.
+    """
+    rows = np.asarray(rows, dtype=float)
+    if rows.ndim == 1:
+        rows = rows.reshape(1, -1)
+    if len(rows) == 0 or int(n) < 1:
+        space = DesignSpace(height_cap_m=height_cap_m)
+        return np.zeros((0, space.dim + N_FREE_GATES))
+    space = DesignSpace(height_cap_m=height_cap_m)
+    lower, upper = _bounds(space)
+    columns = _height_indices(space)
+    z_lo = float(lower[columns[0]])
+    z_hi = float(upper[columns[0]])
+    std = 0.40 * (z_hi - z_lo)
+    cap = max(int(max_tries), 1)
+    wanted = int(n)
+    drawn = []
+    seen = set()
+    for offset in range(max(len(rows) * cap, wanted * cap)):
+        if len(drawn) >= wanted:
+            break
+        base = project_joint_row(rows[offset % len(rows)])
+        found = None
+        for _try in range(cap):
+            candidate = np.array(base, dtype=float, copy=True)
+            candidate[columns] = np.clip(
+                rng.normal(ION_HEIGHT, std, size=len(columns)), z_lo, z_hi,
+            )
+            key = _row_key(candidate)
+            if key in seen:
+                continue
+            if _admissible(_unpack(space, candidate)):
+                found = candidate
+                seen.add(key)
+                break
+        if found is not None:
+            drawn.append(found)
+    if not drawn:
+        return np.zeros((0, space.dim + N_FREE_GATES))
+    return np.vstack(drawn)
+
+
 def _row_key(row):
     return tuple(np.round(np.asarray(row, dtype=float).reshape(-1), 8).tolist())
 
 
-def _save_field_archive(path, rows, quanta, totals, origin, kwargs, fix_height):
+def _save_field_archive(path, rows, quanta, totals, origin, kwargs, fix_height, height_cap_m=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        path,
+    payload = dict(
         rows=np.asarray(rows, dtype=float),
         quanta=np.asarray(quanta, dtype=float),
         totals=np.asarray(totals, dtype=float),
@@ -326,6 +371,9 @@ def _save_field_archive(path, rows, quanta, totals, origin, kwargs, fix_height):
         heating=np.asarray(str(kwargs["heating"])),
         fix_height=np.bool_(fix_height),
     )
+    if height_cap_m is not None:
+        payload["height_cap_m"] = np.float64(height_cap_m)
+    np.savez(path, **payload)
 
 
 def _load_joint_archive(path):
@@ -479,6 +527,136 @@ def collect_independent_return(
         "n_per_row": int(n_per_row),
         "seed": int(seed),
     }, indent=2))
+    print(json.dumps(summary, indent=2), flush=True)
+    print("wrote", out, flush=True)
+    return summary
+
+
+def collect_variable_height(
+    out,
+    source,
+    include=(),
+    n=2000,
+    seed=0,
+    height_cap_m=1e-6,
+    simulate_kwargs=None,
+):
+    """Keep existing geometries and simulate new path heights inside ``height_cap_m``.
+
+    Included archives are kept as-is. Each new row copies a source junction,
+    bend radius, and waveform, then redraws the seven height controls. Source
+    rows are used coldest-first when totals are present.
+    """
+    from .farm import get_farm, width_for
+
+    out = Path(out)
+    if out.suffix != ".npz":
+        out = out / "joint.npz"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    kwargs = simulation_settings(simulate_kwargs)
+    space = DesignSpace(height_cap_m=height_cap_m)
+    rng = np.random.default_rng(seed)
+
+    kept_rows = []
+    kept_q = []
+    kept_tot = []
+    kept_origin = []
+    seen = set()
+    for path in include:
+        rows, origin, totals, quanta, _archive = _load_joint_archive(path)
+        if quanta is None or totals is None:
+            raise ValueError("{} has no heating; pass it as --source, not --include".format(path))
+        for row, q, tot, orig in zip(rows, quanta, totals, origin):
+            prepared = project_joint_row(row)
+            key = _row_key(prepared)
+            if key in seen or not np.isfinite(tot):
+                continue
+            seen.add(key)
+            kept_rows.append(prepared)
+            kept_q.append(np.asarray(q, dtype=float))
+            kept_tot.append(float(tot))
+            kept_origin.append(str(orig))
+        print("kept {} unique rows from {}".format(len(kept_rows), path), flush=True)
+
+    source_rows, _origin, source_totals, _q, _archive = _load_joint_archive(source)
+    source_rows = np.asarray([project_joint_row(row) for row in source_rows], dtype=float)
+    if source_totals is not None:
+        order = np.argsort(np.where(np.isfinite(source_totals), source_totals, np.inf))
+        source_rows = source_rows[order]
+    pending = resample_heights(source_rows, rng, n=int(n), height_cap_m=height_cap_m)
+    pending = [row for row in pending if _row_key(row) not in seen]
+    for row in pending:
+        seen.add(_row_key(row))
+    print(
+        "simulating {} height-varied designs, cap {:.4g} um, plus {} included".format(
+            len(pending), float(height_cap_m) * 1e6, len(kept_rows),
+        ),
+        flush=True,
+    )
+
+    rows = list(kept_rows)
+    quanta = list(kept_q)
+    totals = list(kept_tot)
+    origin = list(kept_origin)
+    farm = get_farm()
+    failed = 0
+    start = 0
+    while start < len(pending):
+        need = len(pending) - start
+        take = width_for(need, farm.size) if farm.size > 1 else min(need, 16)
+        batch = np.vstack(pending[start:start + take])
+        packed = farm.simulate("joint", batch, kwargs)
+        for row, result in zip(pending[start:start + take], packed):
+            if not result["ok"] or not np.isfinite(result["quanta"]).all():
+                failed += 1
+                if result["message"]:
+                    print("  skip: {}".format(result["message"]), flush=True)
+                continue
+            q = np.asarray(result["quanta"], dtype=float)
+            rows.append(np.asarray(row, dtype=float))
+            quanta.append(q)
+            totals.append(float(total_heating(q)))
+            origin.append("height")
+        start += take
+        _save_field_archive(
+            out, rows, quanta, totals, origin, kwargs, False, height_cap_m=height_cap_m,
+        )
+        print(
+            "  {:>5}/{:<5}  saved {}  best {:.4g}  failed {}".format(
+                min(start, len(pending)), len(pending),
+                len(totals), float(np.nanmin(totals)) if totals else np.nan, failed,
+            ),
+            flush=True,
+        )
+
+    if not totals:
+        raise RuntimeError("no successful simulations")
+    totals_arr = np.asarray(totals, dtype=float)
+    finite = np.isfinite(totals_arr)
+    n_height = int(sum(tag == "height" for tag in origin))
+    columns = _height_indices(space)
+    height_dev = np.max(np.abs(np.asarray(rows)[:, columns] - ION_HEIGHT), axis=1) * L_SCALE
+    summary = {
+        "out": str(out),
+        "source": str(source),
+        "include": [str(path) for path in include],
+        "n": int(len(totals_arr)),
+        "n_include": int(len(totals_arr) - n_height),
+        "n_height": n_height,
+        "n_failed": int(failed),
+        "speed_m_s": float(kwargs["speed_m_s"]),
+        "noise_std_Vm": float(kwargs["noise_std_Vm"]),
+        "diabatic": bool(kwargs["diabatic"]),
+        "fix_height": False,
+        "height_cap_m": float(height_cap_m),
+        "height_cap_um": float(height_cap_m) * 1e6,
+        "max_height_deviation_um": float(np.max(height_dev) * 1e6) if len(height_dev) else 0.0,
+        "best_total": float(np.min(totals_arr[finite])),
+        "median_total": float(np.median(totals_arr[finite])),
+        "p90_total": float(np.percentile(totals_arr[finite], 90)),
+        "worst_total": float(np.max(totals_arr[finite])),
+    }
+    out.with_suffix(".json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2), flush=True)
     print("wrote", out, flush=True)
     return summary

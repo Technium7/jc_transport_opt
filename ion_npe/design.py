@@ -381,10 +381,18 @@ def within_transport_caps(design):
 class DesignSpace:
     """Bounds and packing for one :class:`TransportDesign`."""
 
-    def __init__(self):
+    def __init__(self, height_cap_m=None):
+        self.height_cap_m = HEIGHT_CAP_M if height_cap_m is None else float(height_cap_m)
+        if self.height_cap_m <= 0.0:
+            raise ValueError("height cap must be positive")
         self.names = tuple(row[0] for row in _BOUNDS)
         self.lower = np.array([row[1] for row in _BOUNDS], dtype=float)
         self.upper = np.array([row[2] for row in _BOUNDS], dtype=float)
+        z_half = self.height_cap_m / L_SCALE
+        for index, name in enumerate(self.names):
+            if name.endswith("_z"):
+                self.lower[index] = ION_HEIGHT - z_half
+                self.upper[index] = ION_HEIGHT + z_half
         self.x_start = -5.0
         self.bend_x = -1.0
         self.handle = 0.12

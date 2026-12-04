@@ -1,6 +1,6 @@
 #!/bin/bash
-# Blinded confirmation: 476482 fixed-height winner vs unfixed-height CEM.
-#SBATCH --job-name=confirm-100ms-fh
+# Blinded confirmation of 1 um free-height CEM against the pinned 476482 winner.
+#SBATCH --job-name=confirm-100ms-h1um
 #SBATCH --account=mehta
 #SBATCH --partition=mehta
 #SBATCH --mem=96G
@@ -8,29 +8,24 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
-#SBATCH --output=/share/mehta/zx296/slurm_jobs/confirm-100ms-fh-%j.out
-#SBATCH --error=/share/mehta/zx296/slurm_jobs/confirm-100ms-fh-%j.err
+#SBATCH --output=/share/mehta/zx296/slurm_jobs/confirm-100ms-h1um-%j.out
+#SBATCH --error=/share/mehta/zx296/slurm_jobs/confirm-100ms-h1um-%j.err
 
 set -euo pipefail
-PROJECT_DIR="${ION_NPE_ROOT:-${SLURM_SUBMIT_DIR}}"
-PYTHON="${ION_NPE_PYTHON:-${PROJECT_DIR}/.venv/bin/python}"
-if [[ ! -x "${PYTHON}" ]]; then
-  PYTHON=/share/mehta/zx296/jc_transport_opt/.venv/bin/python
-fi
-cd "${PROJECT_DIR}"
+cd /share/mehta/zx296/jc_transport_opt
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
 export MPLBACKEND=Agg
-export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
-workflow_root="${WORKFLOW_ROOT:-/share/mehta/zx296/jc_transport_opt/results/100ms_diabatic_ensemble_free_height}"
-established="${ESTABLISHED_ARCHIVE:-/share/mehta/zx296/jc_transport_opt/results/100ms_diabatic_ensemble_waveforms/asymmetric/joint.npz}"
+export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
+workflow_root="${WORKFLOW_ROOT:-results/100ms_diabatic_height_1um}"
+source_archive="${SOURCE_ARCHIVE:-results/100ms_diabatic_ensemble_waveforms/asymmetric/joint.npz}"
 confirm_start="${CONFIRM_START_SEED:-3100}"
 
-"${PYTHON}" -u scripts/confirm_field.py \
-  --design established "${established}" best \
-  --design freeheight "${workflow_root}/joint.npz" best \
+.venv/bin/python -u scripts/confirm_field.py \
+  --design established "${source_archive}" best \
+  --design freeheight "${workflow_root}/cem/joint.npz" best \
   --start-seed "${confirm_start}" --count 64 --workers 16 \
   --speed 100 --diabatic --heating end \
   --out "${workflow_root}/confirmation"

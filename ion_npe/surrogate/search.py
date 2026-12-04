@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ion_npe.constants import ION_HEIGHT, TRANSPORT_SPEED_M_S, VOLTAGE_UPDATE_S
+from ion_npe.constants import HEIGHT_CAP_M, ION_HEIGHT, TRANSPORT_SPEED_M_S, VOLTAGE_UPDATE_S
 from ion_npe.design import N_FREE_GATES, DesignSpace
 from ion_npe.surrogate.layout import pad_legacy_joint_rows
 from ion_npe.farm import get_farm
@@ -111,6 +111,7 @@ def optimize_at_field(
     audit_margin=0.0,
     audit_candidates_per_group=1,
     fix_height=False,
+    height_cap_m=None,
 ):
     """Fit on ``data``, then run ``iterations`` of screening and simulation."""
     out = Path(out)
@@ -268,7 +269,17 @@ def optimize_at_field(
     eligible = complete.copy() if archived_eligible is None else archived_eligible & complete
     if eligible.shape != complete.shape:
         raise ValueError("archived incumbent eligibility does not match the design table")
-    space = DesignSpace()
+    cap = HEIGHT_CAP_M if height_cap_m is None else float(height_cap_m)
+    if cap <= 0.0:
+        raise ValueError("height cap must be positive")
+    space = DesignSpace(height_cap_m=cap)
+    simulate_kwargs = dict(simulate_kwargs)
+    simulate_kwargs["height_cap_m"] = cap
+    if not fix_height:
+        print(
+            "ion height free within {:.4g} um of 50 um".format(cap * 1e6),
+            flush=True,
+        )
     lower, upper = _bounds(space)
     height_columns = _height_columns(space)
     pinned = height_columns if fix_height else None
@@ -1834,5 +1845,6 @@ def _write_archive(
             fix_height=np.bool_(
                 fix_height if fix_height is not None else settings.get("fix_height", False)
             ),
+            height_cap_m=np.float64(settings.get("height_cap_m", HEIGHT_CAP_M)),
         )
     np.savez(path, **payload)
