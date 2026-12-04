@@ -2,7 +2,7 @@
 
 The ion moves in the RF pseudopotential and in the field of the solved DC
 voltage set on the segmented electrodes. Those voltages are least squares for
-the target well, held for 100 ns, and the electrode field is evaluated at the
+the target well, held for 10 ns, and the electrode field is evaluated at the
 ion. That electrode force is the default transport model. The ideal harmonic
 well is only an optional comparison when ``with_ideal`` is set. The stray
 field is off unless ``noise_std_Vm`` is set.
