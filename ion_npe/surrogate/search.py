@@ -757,6 +757,7 @@ def optimize_at_field(
         _write_archive(
             out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"],
             origin, simulate_kwargs, complete=complete, incumbent_eligible=eligible,
+            fix_height=fix_height,
         )
 
     finite = np.isfinite(totals) & eligible
@@ -773,6 +774,7 @@ def optimize_at_field(
     _write_archive(
         out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"],
         origin, simulate_kwargs, complete=complete, incumbent_eligible=eligible,
+        fix_height=fix_height,
     )
     print(
         "saved {}  best {:.6g} quanta  origin {}".format(out, float(totals[plot_i]), origin[plot_i]),
@@ -1805,7 +1807,7 @@ def _config(path):
 
 def _write_archive(
     path, rows, quanta, totals, sigma, seeds, origin=None, settings=None,
-    complete=None, incumbent_eligible=None,
+    complete=None, incumbent_eligible=None, fix_height=None,
 ):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1829,6 +1831,8 @@ def _write_archive(
             speed_m_s=settings.get("speed_m_s", TRANSPORT_SPEED_M_S),
             voltage_update_s=settings.get("voltage_update_s", VOLTAGE_UPDATE_S),
             diabatic=np.bool_(settings.get("diabatic", False)),
-            fix_height=np.bool_(settings.get("fix_height", False)),
+            fix_height=np.bool_(
+                fix_height if fix_height is not None else settings.get("fix_height", False)
+            ),
         )
     np.savez(path, **payload)

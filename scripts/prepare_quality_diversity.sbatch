@@ -11,11 +11,16 @@
 #SBATCH --error=/share/mehta/zx296/slurm_jobs/prepare-qd-%j.err
 
 set -euo pipefail
-cd /share/mehta/zx296/jc_transport_opt
-export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
+PROJECT_DIR="${ION_NPE_ROOT:-${SLURM_SUBMIT_DIR}}"
+PYTHON="${ION_NPE_PYTHON:-${PROJECT_DIR}/.venv/bin/python}"
+if [[ ! -x "${PYTHON}" ]]; then
+  PYTHON=/share/mehta/zx296/jc_transport_opt/.venv/bin/python
+fi
+cd "${PROJECT_DIR}"
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:-outputs/quality_diversity}"
 
-.venv/bin/python scripts/prepare_basin_refinement.py \
+"${PYTHON}" scripts/prepare_basin_refinement.py \
   --discovery "${workflow_root}/discovery/joint.npz" \
   --base "${workflow_root}/base_2000.npz" \
   --out "${workflow_root}/branches" \
