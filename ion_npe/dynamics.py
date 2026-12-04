@@ -29,6 +29,30 @@ def hold_steps(voltage_update_s, sim_dt=SIM_DT):
     return max(int(round(voltage_update_s / sim_dt)), 1)
 
 
+def path_velocity(r0, sim_dt=SIM_DT):
+    """Lab velocity of the design path, m/s. Rest at both ends."""
+    r0 = np.asarray(r0, dtype=float)
+    if len(r0) < 2:
+        raise ValueError("path needs at least two samples")
+    velocity = np.gradient(r0, float(sim_dt), axis=0)
+    velocity[0] = 0.0
+    velocity[-1] = 0.0
+    return velocity
+
+
+def path_acceleration(r0, sim_dt=SIM_DT):
+    """Lab acceleration of the design path, m/s^2, from the transport waveform.
+
+    The spline leaves and arrives at rest, so the ends are zero. Interior
+    samples are the second derivative of the same path the integrator uses.
+    """
+    velocity = path_velocity(r0, sim_dt)
+    accel = np.gradient(velocity, float(sim_dt), axis=0)
+    accel[0] = 0.0
+    accel[-1] = 0.0
+    return accel
+
+
 def path_directions(points):
     """Orthonormal frame, shape ``(n, 3, 3)``.
 
@@ -69,6 +93,19 @@ def path_directions(points):
     return np.stack([tangent, normal, vertical], axis=1)
 
 
+def path_frame_noise_features(seed):
+    """Return the 15 Fourier and three amplitude draws for one noise seed.
+
+    These standard-normal features reproduce the random variables used by
+    :func:`path_frame_noise`.  Keeping them independent of the requested field
+    amplitude makes them suitable inputs to a seed-conditioned surrogate.
+    """
+    rng = np.random.default_rng(int(seed))
+    coeffs = rng.normal(size=(5, 3))
+    amplitudes = rng.normal(size=3)
+    return np.concatenate((coeffs.reshape(-1), amplitudes)).astype(np.float64)
+
+
 def path_frame_noise(n_times, amplitude_Vm, seed):
     """Smooth field in the path frame, shape ``(n_times, 3)``.
 
@@ -86,9 +123,9 @@ def path_frame_noise(n_times, amplitude_Vm, seed):
         raise ValueError("noise amplitude must be non-negative")
     if amplitude_Vm == 0.0:
         return np.zeros((n_times, 3))
-    rng = np.random.default_rng(int(seed))
     tau = np.linspace(0.0, 1.0, n_times)
-    coeffs = rng.normal(size=(5, 3))
+    features = path_frame_noise_features(seed)
+    coeffs = features[:15].reshape(5, 3)
     carrier = coeffs[0] + coeffs[1] * np.cos(2.0 * np.pi * tau)[:, None]
     carrier = carrier + coeffs[2] * np.sin(2.0 * np.pi * tau)[:, None]
     carrier = carrier + coeffs[3] * np.cos(4.0 * np.pi * tau)[:, None]
@@ -97,7 +134,7 @@ def path_frame_noise(n_times, amplitude_Vm, seed):
     series = carrier * window[:, None]
     peak = np.max(np.abs(series), axis=0, keepdims=True)
     series = series / np.maximum(peak, 1e-30)
-    amplitude = rng.normal(scale=amplitude_Vm, size=(1, 3))
+    amplitude = amplitude_Vm * features[15:].reshape(1, 3)
     return series * amplitude
 
 

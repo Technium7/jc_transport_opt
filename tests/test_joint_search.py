@@ -6,8 +6,9 @@ import numpy as np
 
 from ion_npe.design import DesignSpace, N_OUTBOUND_GATES, expand_free_gates
 from ion_npe.joint import (
-    N_FREE_GATES, N_GATES, _bounds, _draw_gaussian, _field_seed, _gaussian_std, _latin_bounds, _range_mean,
-    _pick_lowest, _unpack, project_joint_row,
+    N_FREE_GATES, N_GATES, _admissible, _bounds, _draw_gaussian, _field_seed, _gaussian_std,
+    _latin_bounds, _pin_heights, _range_mean, _pick_lowest, _unpack, project_joint_row,
+    resample_return_gates, return_is_mirrored,
 )
 
 
@@ -90,6 +91,50 @@ class JointSearchTests(unittest.TestCase):
         self.assertTrue(np.all(rows >= lower - 1e-12))
         self.assertTrue(np.all(rows <= upper + 1e-12))
         self.assertTrue(np.all(np.isfinite(rows)))
+
+    def test_a_mirrored_row_is_detected(self):
+        space = DesignSpace()
+        outbound = np.array([0.04, -0.01, 0.02, 0.01])
+        row = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        self.assertTrue(return_is_mirrored(row))
+        broken = np.array(row, copy=True)
+        broken[-1] = 0.07
+        self.assertFalse(return_is_mirrored(broken))
+
+    def test_resample_return_keeps_outbound_and_breaks_the_mirror(self):
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        mirrored = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        self.assertTrue(return_is_mirrored(mirrored))
+        self.assertTrue(_admissible(_unpack(space, mirrored)))
+        varied = resample_return_gates(mirrored, np.random.default_rng(0), n_per_row=12)
+        self.assertEqual(varied.shape[1], space.dim + N_FREE_GATES)
+        self.assertGreaterEqual(len(varied), 8)
+        for row in varied:
+            np.testing.assert_allclose(row[:-4], mirrored[:-4])
+            self.assertTrue(_admissible(_unpack(space, row)))
+        delta = np.max(np.abs(varied[:, -4:] + varied[:, -8:-4][:, ::-1]), axis=1)
+        self.assertGreater(float(np.median(delta)), 1e-3)
+        self.assertGreater(int(np.sum(~np.array([return_is_mirrored(row) for row in varied]))), 0)
+
+    def test_resample_return_accepts_a_legacy_four_gate_row(self):
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        legacy = np.concatenate([space.nominal(), outbound])
+        self.assertEqual(legacy.size, 20)
+        varied = resample_return_gates(legacy, np.random.default_rng(1), n_per_row=3)
+        padded = project_joint_row(legacy)
+        self.assertEqual(varied.shape, (3, 24))
+        np.testing.assert_allclose(varied[:, :-4], np.repeat(padded[:-4][None, :], 3, axis=0))
+
+    def test_pin_heights_holds_the_path_at_50_um(self):
+        from ion_npe.constants import ION_HEIGHT
+        space = DesignSpace()
+        row = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)])
+        row[space.names.index("h0_z")] = ION_HEIGHT + 0.2
+        pinned = _pin_heights(row, space)
+        z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
+        np.testing.assert_allclose(pinned[z_index], ION_HEIGHT)
 
 
 if __name__ == "__main__":

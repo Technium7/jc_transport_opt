@@ -2,16 +2,21 @@
 
 Each DC electrode is solved at unit voltage. Least squares then picks the
 voltage set, held for one update interval, whose potential, gradient, and
-Hessian match the transport target. The target gradient is zero at the design
-point, so the minimum stays on the path. The Hessian is the secular curvature
-in the path frame. The potential is the value produced by the gradient and
-Hessian fit at the first update, and that same value is required at every
-later update. Its row is scaled up to the field block, because a volt is
-otherwise lost beside the curvature rows. The RF
-pseudopotential is kept and subtracted, so the voltages supply only the
-remainder. A penalty in the null space of those constraints drives the
-~0.01 V spread on unused electrodes below a millivolt. Stray field is
-not part of this fit.
+Hessian match the transport target. The Hessian is the secular curvature
+in the path frame and is kept the same in the diabatic and adiabatic fits.
+The diabatic gradient is the electric field that produces the waveform
+acceleration at the design point, ``E = -(m/q) a_well``, after the RF
+pseudopotential is subtracted. That is the same target as
+``control_method == "trajectory"`` in PQEGroup/ion_transport
+(``helper_function/simulation_func.py`` ``traj_control``:
+``g_phi = -mass/charge * a``). The adiabatic fit zeros that field, matching
+``control_method == "adiabatic"`` (``g_phi = 0``). Hessian stays the
+secular curvature in both cases. The potential is the value produced by the
+gradient and Hessian fit at the first update, and that same value is
+required at every later update. Its row is scaled up to the field block,
+because a volt is otherwise lost beside the curvature rows. A penalty in
+the null space of those constraints drives the ~0.01 V spread on unused
+electrodes below a millivolt. Stray field is not part of this fit.
 """
 
 from dataclasses import dataclass
@@ -19,7 +24,8 @@ from dataclasses import dataclass
 import numpy as np
 from electrode.utils import expand_tensor
 
-from .constants import CHARGE, KAPPA_AX, KAPPA_RAD, L_SCALE, MASS
+from .constants import CHARGE, KAPPA_AX, KAPPA_RAD, L_SCALE, MASS, SIM_DT
+from .dynamics import path_acceleration
 from .junction import dc_electrode_names, laplacian_at
 
 
@@ -34,6 +40,8 @@ class TransportVoltages:
     names: tuple
     residual: np.ndarray
     potential_error: np.ndarray
+    well_accel: np.ndarray
+    diabatic: bool
 
 
 def _upper(hessian):
@@ -118,12 +126,17 @@ def _penalized_fit(matrix, target):
     return solved
 
 
-def solve_transport_voltages(junction, xyz, omega2, directions, n_hold):
+def solve_transport_voltages(
+    junction, xyz, omega2, directions, n_hold, sim_dt=SIM_DT, diabatic=False,
+):
     """Least-squares voltage set at each hold along ``xyz``.
 
     ``xyz`` is in trap heights. ``omega2`` and ``directions`` are the path
     frame used by the integrator. ``n_hold`` is the number of integration
-    samples one voltage set covers.
+    samples one voltage set covers. ``diabatic`` fits the DC gradient so the
+    electrode field produces the waveform acceleration at the design point
+    and keeps the Hessian at the secular curvature. ``diabatic=False`` zeros
+    that gradient (the adiabatic well).
     """
     xyz = np.asarray(xyz, dtype=float)
     omega2 = np.asarray(omega2, dtype=float)
@@ -139,6 +152,9 @@ def solve_transport_voltages(junction, xyz, omega2, directions, n_hold):
     rf_phi = scale * rf_phi
     rf_grad = scale * rf_grad
     rf_hess = scale * rf_hess
+    well_accel = path_acceleration(xyz * L_SCALE, sim_dt)
+    if not diabatic:
+        well_accel = np.zeros_like(well_accel)
 
     # SI rows: volts, V/m, V/m^2. This is the notebook's constraint order.
     grad_si = grad / L_SCALE
@@ -156,7 +172,8 @@ def solve_transport_voltages(junction, xyz, omega2, directions, n_hold):
     def field_target(index):
         frame = directions[update_indices[index]]
         hessian_lab = frame.T @ np.diag(kappa[index]) @ frame
-        gradient = -rf_grad_si[index]
+        accel = well_accel[update_indices[index]]
+        gradient = -rf_grad_si[index] - (MASS / CHARGE) * accel
         curvature = _upper(hessian_lab / L_SCALE ** 2 - rf_hess_si[index])
         return gradient, curvature
 
@@ -204,6 +221,8 @@ def solve_transport_voltages(junction, xyz, omega2, directions, n_hold):
         names=dc_electrode_names(),
         residual=residual,
         potential_error=potential_error,
+        well_accel=well_accel[update_indices],
+        diabatic=bool(diabatic),
     )
 
 

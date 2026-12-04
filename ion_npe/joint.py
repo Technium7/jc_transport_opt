@@ -11,6 +11,7 @@ The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
 """
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +22,7 @@ from .design import (
     DesignSpace,
     N_FREE_GATES,
     N_OUTBOUND_GATES,
+    N_RETURN_GATES,
     N_SPLINE_GATES,
     expand_free_gates,
     free_gate_offsets,
@@ -243,6 +245,243 @@ def _draw_gaussian(rng, n, mean, lower, upper, space):
             "could not draw {} admissible Gaussian designs after {} tries".format(n, seen)
         )
     return np.vstack(rows)
+
+
+def _height_indices(space):
+    return np.asarray(
+        [index for index, name in enumerate(space.names) if name.endswith("_z")],
+        dtype=int,
+    )
+
+
+def _pin_heights(row, space):
+    values = np.asarray(row, dtype=float).copy()
+    values[_height_indices(space)] = ION_HEIGHT
+    return project_joint_row(values)
+
+
+def return_is_mirrored(row, atol=1e-12):
+    """True when the stored return gates are ``-outbound[::-1]``."""
+    values = project_joint_row(row)
+    outbound = values[-N_FREE_GATES:-N_RETURN_GATES]
+    return bool(np.allclose(values[-N_RETURN_GATES:], -outbound[::-1], atol=atol))
+
+
+def resample_return_gates(rows, rng, n_per_row=1, max_tries=160, fix_height=True):
+    """Keep junction, path, and outbound gates; draw independent return gates.
+
+    Return offsets are a clipped Gaussian at 0, not the outbound mirror. A
+    source row is skipped when no admissible return draw is found.
+    """
+    rows = np.asarray(rows, dtype=float)
+    if rows.ndim == 1:
+        rows = rows.reshape(1, -1)
+    space = DesignSpace()
+    lower, upper = _bounds(space)
+    gate_std = _gaussian_std(lower, upper)[-N_RETURN_GATES:]
+    n_each = max(int(n_per_row), 1)
+    cap = max(int(max_tries), 1)
+    drawn = []
+    for row in rows:
+        base = project_joint_row(row)
+        if fix_height:
+            base = _pin_heights(base, space)
+        for _ in range(n_each):
+            found = None
+            for _try in range(cap):
+                candidate = np.array(base, dtype=float, copy=True)
+                candidate[-N_RETURN_GATES:] = np.clip(
+                    rng.normal(0.0, gate_std),
+                    lower[-N_RETURN_GATES:],
+                    upper[-N_RETURN_GATES:],
+                )
+                if _admissible(_unpack(space, candidate)):
+                    found = candidate
+                    break
+            if found is not None:
+                drawn.append(found)
+    if not drawn:
+        return np.zeros((0, space.dim + N_FREE_GATES))
+    return np.vstack(drawn)
+
+
+def _row_key(row):
+    return tuple(np.round(np.asarray(row, dtype=float).reshape(-1), 8).tolist())
+
+
+def _save_field_archive(path, rows, quanta, totals, origin, kwargs, fix_height):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savez(
+        path,
+        rows=np.asarray(rows, dtype=float),
+        quanta=np.asarray(quanta, dtype=float),
+        totals=np.asarray(totals, dtype=float),
+        noise_std_Vm=np.float64(kwargs["noise_std_Vm"]),
+        seeds=np.asarray(kwargs["seeds"], dtype=int),
+        n_train=np.int64(len(rows)),
+        origin=np.asarray(origin, dtype="U16"),
+        speed_m_s=np.float64(kwargs["speed_m_s"]),
+        diabatic=np.bool_(kwargs["diabatic"]),
+        heating=np.asarray(str(kwargs["heating"])),
+        fix_height=np.bool_(fix_height),
+    )
+
+
+def _load_joint_archive(path):
+    archive = np.load(path, allow_pickle=False)
+    rows = np.asarray(archive["rows"], dtype=float)
+    origin = (
+        np.asarray(archive["origin"]).astype(str)
+        if "origin" in archive.files
+        else np.array(["include"] * len(rows), dtype="U16")
+    )
+    totals = np.asarray(archive["totals"], dtype=float) if "totals" in archive.files else None
+    quanta = np.asarray(archive["quanta"], dtype=float) if "quanta" in archive.files else None
+    return rows, origin, totals, quanta, archive
+
+
+def collect_independent_return(
+    out,
+    source,
+    include=(),
+    n_per_row=1,
+    seed=0,
+    simulate_kwargs=None,
+    fix_height=True,
+    limit=None,
+):
+    """Simulate independent return gates on existing 100 m/s geometries.
+
+    Included archives are kept as-is. Each source row is padded from 20-D if
+    needed, then ``g4``…``g7`` are redrawn independently of the outbound half.
+    """
+    from .farm import get_farm, width_for
+
+    out = Path(out)
+    if out.suffix != ".npz":
+        out = out / "joint.npz"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    kwargs = simulation_settings(simulate_kwargs)
+    space = DesignSpace()
+    rng = np.random.default_rng(seed)
+
+    kept_rows = []
+    kept_q = []
+    kept_tot = []
+    kept_origin = []
+    seen = set()
+    for path in include:
+        rows, origin, totals, quanta, _archive = _load_joint_archive(path)
+        if quanta is None or totals is None:
+            raise ValueError("{} has no heating; pass it as --source, not --include".format(path))
+        for row, q, tot, orig in zip(rows, quanta, totals, origin):
+            prepared = _pin_heights(row, space) if fix_height else project_joint_row(row)
+            key = _row_key(prepared)
+            if key in seen or not np.isfinite(tot):
+                continue
+            seen.add(key)
+            kept_rows.append(prepared)
+            kept_q.append(np.asarray(q, dtype=float))
+            kept_tot.append(float(tot))
+            kept_origin.append(str(orig))
+        print("kept {} unique rows from {}".format(len(kept_rows), path), flush=True)
+
+    source_rows, _origin, _totals, _q, _archive = _load_joint_archive(source)
+    if limit is not None:
+        source_rows = source_rows[: max(int(limit), 0)]
+    pending = resample_return_gates(
+        source_rows, rng, n_per_row=n_per_row, fix_height=fix_height,
+    )
+    pending = [row for row in pending if _row_key(row) not in seen]
+    for row in pending:
+        seen.add(_row_key(row))
+    print(
+        "simulating {} independent-return waveforms ({} per source) plus {} included".format(
+            len(pending), int(n_per_row), len(kept_rows),
+        ),
+        flush=True,
+    )
+
+    rows = list(kept_rows)
+    quanta = list(kept_q)
+    totals = list(kept_tot)
+    origin = list(kept_origin)
+    farm = get_farm()
+    failed = 0
+    start = 0
+    while start < len(pending):
+        need = len(pending) - start
+        take = width_for(need, farm.size) if farm.size > 1 else min(need, 16)
+        batch = np.vstack(pending[start:start + take])
+        packed = farm.simulate("joint", batch, kwargs)
+        for row, result in zip(pending[start:start + take], packed):
+            if not result["ok"] or not np.isfinite(result["quanta"]).all():
+                failed += 1
+                if result["message"]:
+                    print("  skip: {}".format(result["message"]), flush=True)
+                continue
+            q = np.asarray(result["quanta"], dtype=float)
+            rows.append(np.asarray(row, dtype=float))
+            quanta.append(q)
+            totals.append(float(total_heating(q)))
+            origin.append("varied")
+        start += take
+        _save_field_archive(out, rows, quanta, totals, origin, kwargs, fix_height)
+        print(
+            "  {:>5}/{:<5}  saved {}  best {:.4g}  failed {}".format(
+                min(start, len(pending)), len(pending),
+                len(totals), float(np.nanmin(totals)) if totals else np.nan, failed,
+            ),
+            flush=True,
+        )
+
+    if not totals:
+        raise RuntimeError("no successful simulations")
+    totals_arr = np.asarray(totals, dtype=float)
+    finite = np.isfinite(totals_arr)
+    n_varied = int(sum(tag == "varied" for tag in origin))
+    n_mirrored = int(sum(return_is_mirrored(row) for row in rows))
+    summary = {
+        "out": str(out),
+        "source": str(source),
+        "include": [str(path) for path in include],
+        "n": int(len(totals_arr)),
+        "n_include": int(len(totals_arr) - n_varied),
+        "n_varied": n_varied,
+        "n_failed": int(failed),
+        "n_mirrored": n_mirrored,
+        "n_independent_return": int(len(totals_arr) - n_mirrored),
+        "speed_m_s": float(kwargs["speed_m_s"]),
+        "noise_std_Vm": float(kwargs["noise_std_Vm"]),
+        "diabatic": bool(kwargs["diabatic"]),
+        "fix_height": bool(fix_height),
+        "best_total": float(np.min(totals_arr[finite])),
+        "median_total": float(np.median(totals_arr[finite])),
+        "p90_total": float(np.percentile(totals_arr[finite], 90)),
+        "worst_total": float(np.max(totals_arr[finite])),
+    }
+    log_path = out.with_suffix(".json")
+    log_path.write_text(json.dumps(summary, indent=2))
+    sidecar = out.parent / "waveform.json"
+    sidecar.write_text(json.dumps({
+        "waveform": "asymmetric",
+        "encoding": "independent-return-24d",
+        "gates": "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored",
+        "joint_dim": int(space.dim + N_FREE_GATES),
+        "speed_m_s": float(kwargs["speed_m_s"]),
+        "diabatic": bool(kwargs["diabatic"]),
+        "fix_height": bool(fix_height),
+        "noise_std_Vm": float(kwargs["noise_std_Vm"]),
+        "source": str(source),
+        "include": [str(path) for path in include],
+        "out": str(out),
+        "n_per_row": int(n_per_row),
+        "seed": int(seed),
+    }, indent=2))
+    print(json.dumps(summary, indent=2), flush=True)
+    print("wrote", out, flush=True)
+    return summary
 
 
 def _collect_gaussian(rng, n, mean, lower, upper, space, simulate_kwargs):

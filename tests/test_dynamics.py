@@ -46,7 +46,8 @@ class DynamicsTests(unittest.TestCase):
         self.assertEqual(settings["seeds"], (0,))
         quiet = simulation_settings({"noise_std_Vm": 0.0})
         self.assertEqual(quiet["seeds"], (0,))
-        self.assertEqual(quiet["heating"], "off")
+        self.assertEqual(quiet["heating"], "end")
+        self.assertEqual(simulation_settings({"noise_std_Vm": 0.0, "heating": "off"})["heating"], "off")
         with self.assertRaises(ValueError):
             simulation_settings({"heating": "both"})
 
