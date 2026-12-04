@@ -29,9 +29,9 @@ from ion_npe.simulate import simulation_settings
 
 
 class DynamicsTests(unittest.TestCase):
-    def test_voltage_hold_matches_one_hundred_nanoseconds(self):
+    def test_voltage_hold_matches_ten_nanoseconds(self):
         steps = hold_steps(VOLTAGE_UPDATE_S)
-        self.assertLessEqual(abs(steps * SIM_DT - 100e-9), 0.5 * SIM_DT)
+        self.assertLessEqual(abs(steps * SIM_DT - 10e-9), 0.5 * SIM_DT)
 
     def test_a_stray_field_draws_enough_samples_for_the_stochastic_network(self):
         settings = simulation_settings()

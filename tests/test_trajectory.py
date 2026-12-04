@@ -28,6 +28,26 @@ class TrajectoryTests(unittest.TestCase):
         self.assertAlmostEqual(distance[0], 0.0, places=8)
         self.assertAlmostEqual(distance[-1], 1.0, places=8)
         self.assertTrue(np.all(np.diff(distance) >= -1e-8))
+        from ion_npe.trajectory import _solve_spline_1d
+
+        knots, samples = time_gate_samples((3.0, 1.5), 8)
+        dt = np.diff(knots)
+        coeffs = _solve_spline_1d(samples[0], samples[1:], dt)
+        def derivs(segment, local):
+            c0, c1, c2, c3, c4 = coeffs[5 * segment:5 * segment + 5]
+            value = c0 + c1 * local + c2 * local ** 2 + c3 * local ** 3 + c4 * local ** 4
+            slope = c1 + 2.0 * c2 * local + 3.0 * c3 * local ** 2 + 4.0 * c4 * local ** 3
+            curvature = 2.0 * c2 + 6.0 * c3 * local + 12.0 * c4 * local ** 2
+            return value, slope, curvature
+        self.assertAlmostEqual(derivs(0, 0.0)[1], 0.0, places=8)
+        self.assertAlmostEqual(derivs(0, 0.0)[2], 0.0, places=8)
+        self.assertAlmostEqual(derivs(len(dt) - 1, dt[-1])[1], 0.0, places=8)
+        self.assertAlmostEqual(derivs(len(dt) - 1, dt[-1])[2], 0.0, places=8)
+        for segment, duration in enumerate(dt[:-1]):
+            _value, slope, curvature = derivs(segment, duration)
+            _next_value, next_slope, next_curvature = derivs(segment + 1, 0.0)
+            self.assertAlmostEqual(slope, next_slope, places=8)
+            self.assertAlmostEqual(curvature, next_curvature, places=8)
         zeros = np.zeros(7)
         np.testing.assert_allclose(
             s_of_tau(tau, (3.0, 1.5), n_gates=8, gate_offsets=zeros),

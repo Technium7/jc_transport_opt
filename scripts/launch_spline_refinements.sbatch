@@ -1,0 +1,79 @@
+#!/bin/bash
+# Write every handoff region (up to 3), then submit one refinement per branch.
+#SBATCH --job-name=100ms-spl-prep
+#SBATCH --account=mehta
+#SBATCH --partition=mehta
+#SBATCH --mem=16G
+#SBATCH --time=0:20:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=1
+#SBATCH --output=/share/mehta/zx296/slurm_jobs/100ms-spl-prep-%j.out
+#SBATCH --error=/share/mehta/zx296/slurm_jobs/100ms-spl-prep-%j.err
+
+set -euo pipefail
+PROJECT_DIR="${ION_NPE_ROOT:-${SLURM_SUBMIT_DIR}}"
+PYTHON="${ION_NPE_PYTHON:-${PROJECT_DIR}/.venv/bin/python}"
+if [[ ! -x "${PYTHON}" ]]; then
+  PYTHON=/share/mehta/zx296/jc_transport_opt/.venv/bin/python
+fi
+cd "${PROJECT_DIR}"
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+workflow_root="${WORKFLOW_ROOT:?}"
+established="${ESTABLISHED_ARCHIVE:?}"
+refinement_audit_start="${REFINEMENT_AUDIT_START:?}"
+final_start="${FINAL_START_SEED:?}"
+
+"${PYTHON}" scripts/prepare_basin_refinement.py \
+  --discovery "${workflow_root}/discovery/joint.npz" \
+  --base "${workflow_root}/cem/joint.npz" \
+  --out "${workflow_root}/branches" \
+  --handoff "${workflow_root}/handoff/summary.json" \
+  --top 3
+
+shopt -s nullglob
+mapfile -t branches < <(printf '%s\n' "${workflow_root}"/branches/branch_*.npz | sort)
+if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
+  echo "prepare wrote no branches" >&2
+  exit 1
+fi
+
+physics=(--speed 100 --voltage-ns 10 --noise 10 --heating end --diabatic --fix-height)
+refinement_jobs=()
+for path in "${branches[@]}"; do
+  region_index="${path##*/branch_}"
+  region_index="${region_index%.npz}"
+  refinement_seed=$((90 + region_index))
+  refinement_job=$(sbatch --parsable --time=12:00:00 --job-name="100ms-spl-r${region_index}" \
+    --export=ALL,ION_NPE_ROOT="${PROJECT_DIR}" \
+    scripts/mehta.sbatch field-cem \
+    --data "${path}" \
+    --init "${workflow_root}/discovery/round_6.pt" \
+    --ranker-weights "${workflow_root}/discovery/mean_round_6" \
+    --noise 10 --seed "${refinement_seed}" --iterations 4 --screen 2000 --simulate 152 \
+    --acquisition hybrid --ranker mean --mean-ensemble 5 \
+    --exploit 112 --explore 24 --control 16 \
+    --cold-rank-weight 1 --reference-weight 1 \
+    --cold-quantile 0.3 --reliability-power 1 \
+    --race-seed-stages 4 8 20 --race-promotions 24 8 \
+    --audit-seed-count 12 --audit-start-seed "${refinement_audit_start}" --audit-z 1.0 --audit-margin 0 \
+    --audit-candidates-per-group 2 \
+    --correlated-local --local-scales 0.05 0.1 0.2 0.4 --local-fraction 0.75 \
+    --adaptive-local-cem --local-cem-centers 4 --local-cem-elite 32 \
+    --local-cem-radius 6.0 --local-cem-shrinkage 0.25 \
+    --adaptive-trust --trust-expand 1.10 --trust-shrink 0.50 \
+    --trust-min-scale 0.005 --trust-max-scale 0.40 \
+    --local-delta-gp --local-thompson \
+    "${physics[@]}" \
+    -o "${workflow_root}/refine_${region_index}")
+  refinement_jobs+=("${refinement_job}")
+  echo "refinement ${region_index} ${refinement_job} ${path}"
+done
+
+refinement_dependency=$(IFS=:; echo "${refinement_jobs[*]}")
+confirm_job=$(sbatch --parsable --dependency="afterok:${refinement_dependency}" \
+  --job-name=100ms-spl-cmp \
+  --export=ALL,ION_NPE_ROOT="${PROJECT_DIR}",WORKFLOW_ROOT="${workflow_root}",FINAL_START_SEED="${final_start}",ESTABLISHED_ARCHIVE="${established}" \
+  scripts/confirm_100ms_spline.sbatch)
+echo "confirmation ${confirm_job} after ${refinement_dependency}"
+echo "branches ${#branches[@]}"

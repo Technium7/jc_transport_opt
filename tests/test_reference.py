@@ -34,7 +34,7 @@ class ReferenceTests(unittest.TestCase):
             atol=1e-10,
         )
 
-    def test_nominal_transport_at_100_ns(self):
+    def test_nominal_transport_at_10_ns(self):
         from ion_npe.constants import ION_HEIGHT_M, L_SCALE, SIM_DT
         from ion_npe.design import DesignSpace
         from ion_npe.simulate import simulate_design
@@ -47,7 +47,7 @@ class ReferenceTests(unittest.TestCase):
             with_ideal=True,
         )
         self.assertTrue(result.ok, result.message)
-        self.assertLessEqual(abs(result.n_hold * SIM_DT - 100e-9), 0.5 * SIM_DT)
+        self.assertLessEqual(abs(result.n_hold * SIM_DT - 10e-9), 0.5 * SIM_DT)
         self.assertTrue(np.all(np.isfinite(result.quanta)))
         self.assertAlmostEqual(design.z_arm * L_SCALE, ION_HEIGHT_M)
         self.assertAlmostEqual(result.z_range[0] * L_SCALE, ION_HEIGHT_M, delta=1e-9)
