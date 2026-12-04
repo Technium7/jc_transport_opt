@@ -57,11 +57,18 @@ def profile_func(x, a, b):
 
 
 def _spline_basis(tau):
-    return np.array([1.0, tau, tau * tau, tau ** 3], dtype=float)
+    tau = float(tau)
+    return np.array([1.0, tau, tau ** 2, tau ** 3, tau ** 4], dtype=float)
 
 
 def _spline_dbasis(tau):
-    return np.array([0.0, 1.0, 2.0 * tau, 3.0 * tau * tau], dtype=float)
+    tau = float(tau)
+    return np.array([0.0, 1.0, 2.0 * tau, 3.0 * tau ** 2, 4.0 * tau ** 3], dtype=float)
+
+
+def _spline_ddbasis(tau):
+    tau = float(tau)
+    return np.array([0.0, 0.0, 2.0, 6.0 * tau, 12.0 * tau ** 2], dtype=float)
 
 
 def _block_diag(blocks):
@@ -76,20 +83,31 @@ def _block_diag(blocks):
 
 
 def _solve_spline_1d(x0, gates, dt):
-    """Cubic coefficients. Position matches the gates; velocity is zero at the ends."""
+    """Quartic coefficients. Position matches the gates.
+
+    Velocity and acceleration are zero at both ends. Interior knots match
+    position, velocity, and acceleration. A cubic cannot meet the gate
+    positions together with those end conditions and continuous acceleration,
+    so each piece is one degree higher. The remaining freedom minimizes the
+    integrated squared acceleration.
+    """
     n_segments = len(dt)
-    n_coeffs = 4 * n_segments
+    n_coeffs = 5 * n_segments
 
     def segment_row(index, basis):
         row = np.zeros(n_coeffs)
-        row[4 * index:4 * index + 4] = basis
+        row[5 * index:5 * index + 5] = basis
         return row
 
     rows = [segment_row(0, _spline_basis(0.0))]
     rhs = [float(x0)]
     rows.append(segment_row(0, _spline_dbasis(0.0)))
     rhs.append(0.0)
+    rows.append(segment_row(0, _spline_ddbasis(0.0)))
+    rhs.append(0.0)
     rows.append(segment_row(n_segments - 1, _spline_dbasis(dt[-1])))
+    rhs.append(0.0)
+    rows.append(segment_row(n_segments - 1, _spline_ddbasis(dt[-1])))
     rhs.append(0.0)
     for i in range(n_segments):
         rows.append(segment_row(i, _spline_basis(dt[i])))
@@ -104,15 +122,22 @@ def _solve_spline_1d(x0, gates, dt):
             - segment_row(i + 1, _spline_dbasis(0.0))
         )
         rhs.append(0.0)
+        rows.append(
+            segment_row(i, _spline_ddbasis(dt[i]))
+            - segment_row(i + 1, _spline_ddbasis(0.0))
+        )
+        rhs.append(0.0)
     constraint = np.stack(rows)
     target = np.asarray(rhs, dtype=float)
     blocks = []
     for duration in dt:
+        t = float(duration)
         blocks.append(np.array([
-            [0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 0.0, 0.0],
-            [0.0, 0.0, 4.0 * duration, 6.0 * duration ** 2],
-            [0.0, 0.0, 6.0 * duration ** 2, 12.0 * duration ** 3],
+            [0.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 4.0 * t, 6.0 * t ** 2, 8.0 * t ** 3],
+            [0.0, 0.0, 6.0 * t ** 2, 12.0 * t ** 3, 18.0 * t ** 4],
+            [0.0, 0.0, 8.0 * t ** 3, 18.0 * t ** 4, (144.0 / 5.0) * t ** 5],
         ]))
     cost = _block_diag(blocks)
     n_constraints = constraint.shape[0]
@@ -135,9 +160,9 @@ def _eval_spline_1d(coeffs, times, dt):
         chosen = segment == i
         if not np.any(chosen):
             continue
-        c0, c1, c2, c3 = coeffs[4 * i:4 * i + 4]
+        c0, c1, c2, c3, c4 = coeffs[5 * i:5 * i + 5]
         t = local[chosen]
-        values[chosen] = c0 + c1 * t + c2 * t * t + c3 * t ** 3
+        values[chosen] = c0 + c1 * t + c2 * t * t + c3 * t ** 3 + c4 * t ** 4
     return values
 
 
@@ -146,10 +171,12 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
 
     ``gate_offsets`` moves the interior samples, the same freedom as the
     intermediate gates in the straight-line transport search. The ends stay
-    at 0 and 1, and the spline still leaves and arrives at rest. The interior
-    gates are equally spaced and one sits at mid-path. A symmetric waveform
-    uses the five gates from the start through that center. The center offset
-    stays at zero, and the gates after it mirror the first four.
+    at 0 and 1. The spline leaves and arrives at rest with zero acceleration,
+    and acceleration is continuous at every interior gate. The interior gates
+    are equally spaced and one sits at mid-path. A
+    symmetric waveform uses the five gates from the start through that center.
+    The center offset stays at zero, and the gates after it mirror the first
+    four.
     """
     a, b = curves
     knots = np.linspace(0.0, 1.0, int(n_gates) + 1)
@@ -204,7 +231,11 @@ def interior_time_gate_labels(n_interior):
 
 
 def s_of_tau(tau, curves, n_gates=10, gate_offsets=None):
-    """Arc-length fraction versus tau. Velocity is zero at tau = 0 and tau = 1."""
+    """Arc-length fraction versus tau.
+
+    Velocity and acceleration are zero at tau = 0 and tau = 1. Acceleration
+    is continuous at every interior gate.
+    """
     knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
     dt = np.diff(knots)
     coeffs = _solve_spline_1d(samples[0], samples[1:], dt)
