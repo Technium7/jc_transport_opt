@@ -1,16 +1,17 @@
-"""Tokens and bounds for the current 20-parameter joint design.
+"""Tokens and bounds for the current 24-parameter joint design.
 
-Order, matching ``DesignSpace.pack`` plus the four outbound gates:
+Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
 - 7 height controls ``h0_z`` ... ``h6_z``
-- 4 waveform-gate offsets
+- 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
 ``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. Height stations
 are equal steps of inbound arc length. ``h0_z`` is the first station after
 the fixed 50 um start, and ``h6_z`` is the crossing. Gate positions are the
-nominal normalized times of the four outbound spline gates.
+nominal normalized times of the eight stored spline gates; the center gate
+stays at mid-path.
 """
 
 from __future__ import annotations
@@ -19,7 +20,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ion_npe.design import DesignSpace, N_FREE_GATES, N_HEIGHT, N_TIME_GATES
+from ion_npe.design import (
+    DesignSpace,
+    N_FREE_GATES,
+    N_HEIGHT,
+    N_OUTBOUND_GATES,
+    N_RETURN_GATES,
+    N_TIME_GATES,
+)
 from ion_npe.model import LOG_FLOOR
 from ion_npe.trajectory import height_fractions
 
@@ -45,7 +53,7 @@ class TokenSpec:
 
 
 def legal_bounds():
-    """Physical box of one joint vector, shape ``(20,)`` each."""
+    """Physical box of one joint vector, shape ``(24,)`` each."""
     space = DesignSpace()
     lower = np.concatenate([space.lower, np.full(N_FREE_GATES, -GATE_LIMIT)])
     upper = np.concatenate([space.upper, np.full(N_FREE_GATES, GATE_LIMIT)])
@@ -56,7 +64,8 @@ def joint_dim():
     return int(DesignSpace().dim + N_FREE_GATES)
 
 
-JOINT_DIM = 20
+JOINT_DIM = int(DesignSpace().dim + N_FREE_GATES)
+LEGACY_JOINT_DIM = int(DesignSpace().dim + N_OUTBOUND_GATES)
 
 
 def joint_names():
@@ -73,9 +82,47 @@ def height_positions():
 
 
 def gate_positions():
-    """Normalized time of each stored outbound gate. The center gate is omitted."""
+    """Normalized time of each stored gate. The center gate is omitted."""
     knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)
-    return knots[1:1 + N_FREE_GATES].astype(np.float64)
+    interior = knots[1:-1]
+    return np.concatenate([interior[:N_OUTBOUND_GATES], interior[N_OUTBOUND_GATES + 1:]]).astype(
+        np.float64
+    )
+
+
+def pad_legacy_joint_rows(rows):
+    """Expand 20-parameter (4-gate) rows to the current 24-parameter vector."""
+    rows = np.asarray(rows, dtype=np.float64)
+    if rows.ndim == 1:
+        rows = rows.reshape(1, -1)
+    if rows.shape[1] == JOINT_DIM:
+        return rows
+    space_dim = DesignSpace().dim
+    if rows.shape[1] == LEGACY_JOINT_DIM:
+        outbound = rows[:, space_dim:]
+        return np.concatenate([rows[:, :space_dim], outbound, -outbound[:, ::-1]], axis=1)
+    raise ValueError(
+        "joint rows have width {}; expected {} or {}".format(
+            rows.shape[1], LEGACY_JOINT_DIM, JOINT_DIM
+        )
+    )
+
+
+def pad_legacy_bounds(lower, upper):
+    """Expand 20-parameter gate bounds. Return-gate limits stay at GATE_LIMIT."""
+    lower = np.asarray(lower, dtype=np.float64).reshape(-1)
+    upper = np.asarray(upper, dtype=np.float64).reshape(-1)
+    if lower.size != upper.size:
+        raise ValueError("lower and upper bounds have different widths")
+    if lower.size == JOINT_DIM:
+        return lower, upper
+    if lower.size == LEGACY_JOINT_DIM:
+        extra_lo = np.full(N_RETURN_GATES, -GATE_LIMIT, dtype=np.float64)
+        extra_hi = np.full(N_RETURN_GATES, GATE_LIMIT, dtype=np.float64)
+        return np.concatenate([lower, extra_lo]), np.concatenate([upper, extra_hi])
+    raise ValueError(
+        "bounds have width {}; expected {} or {}".format(lower.size, LEGACY_JOINT_DIM, JOINT_DIM)
+    )
 
 
 def joint_tokens():

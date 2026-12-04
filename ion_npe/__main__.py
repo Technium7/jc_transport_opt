@@ -33,7 +33,7 @@ from .constants import L_SCALE, NOISE_SEEDS, NOISE_STD_VM, SIM_DT, TRANSPORT_SPE
 from .dataset import Dataset, collect_dataset
 from .design import DesignSpace
 from .demo import run_demo
-from .joint import collect_noise_sweep, optimize_joint
+from .joint import collect_independent_return, collect_noise_sweep, optimize_joint
 from .local import optimize_local
 from .pathopt import optimize_trajectory
 from .plotting import plot_trajectory
@@ -58,6 +58,12 @@ def _add_physics(parser):
         default="end",
         help="anomalous heating: add the accumulated quanta at the end (default), kick each mode velocity every step, or off",
     )
+    parser.add_argument(
+        "--diabatic",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="fit the DC gradient to the waveform acceleration and keep the Hessian. Default is the adiabatic well (zero gradient)",
+    )
 
 
 def _physics(args):
@@ -66,6 +72,7 @@ def _physics(args):
         "voltage_update_s": args.voltage_ns * 1e-9,
         "noise_std_Vm": args.noise,
         "heating": args.heating,
+        "diabatic": bool(getattr(args, "diabatic", False)),
     }
 
 
@@ -117,6 +124,19 @@ def _cmd_simulate(args):
         out.parent.mkdir(parents=True, exist_ok=True)
         plot_trajectory(design, path_geometry(design), out)
         print("wrote {}".format(out))
+
+
+def _cmd_collect_joint(args):
+    collect_independent_return(
+        args.out,
+        args.source,
+        include=tuple(args.include or ()),
+        n_per_row=args.n_per_row,
+        seed=args.seed,
+        simulate_kwargs=_physics(args),
+        fix_height=args.fix_height,
+        limit=args.limit,
+    )
 
 
 def _cmd_collect(args):
@@ -236,11 +256,74 @@ def _cmd_sweep(args):
 def _cmd_field_cem(args):
     from .surrogate.search import optimize_at_field
 
+    init = args.init
+    if init in (None, "", "none", "random"):
+        init = None
+    ranker_weights = args.ranker_weights or None
+    if ranker_weights in ("", "none"):
+        ranker_weights = None
     optimize_at_field(
         args.out,
         args.data,
         sigma=args.noise,
-        init_weights=args.init or None,
+        acquisition=args.acquisition,
+        ts_rounds=args.ts_rounds,
+        ranker=args.ranker,
+        ranker_weights=ranker_weights,
+        racing_seeds=args.racing_seeds,
+        promote=args.promote,
+        correlated_local=args.correlated_local,
+        local_scale=args.local_scale,
+        mean_ensemble=args.mean_ensemble,
+        exploit=args.exploit,
+        explore=args.explore,
+        control=args.control,
+        cold_rank_weight=args.cold_rank_weight,
+        reference_weight=args.reference_weight,
+        cold_quantile=args.cold_quantile,
+        reliability_power=args.reliability_power,
+        local_scales=args.local_scales,
+        local_fraction=args.local_fraction,
+        race_seed_stages=args.race_seed_stages,
+        race_promotions=args.race_promotions,
+        local_delta_gp=args.local_delta_gp,
+        local_thompson=args.local_thompson,
+        ranker_replay=args.ranker_replay,
+        ranker_target_fraction=args.ranker_target_fraction,
+        ranker_epoch_samples=args.ranker_epoch_samples,
+        seed_delta=args.seed_delta,
+        adaptive_trust=args.adaptive_trust,
+        trust_expand=args.trust_expand,
+        trust_shrink=args.trust_shrink,
+        trust_min_scale=args.trust_min_scale,
+        trust_max_scale=args.trust_max_scale,
+        adaptive_local_cem=args.adaptive_local_cem,
+        local_cem_centers=args.local_cem_centers,
+        local_cem_elite=args.local_cem_elite,
+        local_cem_radius=args.local_cem_radius,
+        local_cem_shrinkage=args.local_cem_shrinkage,
+        basins=args.basins,
+        basin_elite=args.basin_elite,
+        basin_prune_after=args.basin_prune_after,
+        basin_prune_z=args.basin_prune_z,
+        basin_prune_margin=args.basin_prune_margin,
+        basin_leader_fraction=args.basin_leader_fraction,
+        global_discovery_fraction=args.global_discovery_fraction,
+        global_space_filling=args.global_space_filling,
+        global_gateway_gaussian=args.global_gateway_gaussian,
+        global_gateway_scale=args.global_gateway_scale,
+        bridge_discovery_fraction=args.bridge_discovery_fraction,
+        gateway_pool=args.gateway_pool,
+        gateway_count=args.gateway_count,
+        gateway_absolute=args.gateway_absolute,
+        gateway_quality_weight=args.gateway_quality_weight,
+        audit_seed_count=args.audit_seed_count,
+        audit_start_seed=args.audit_start_seed,
+        audit_z=args.audit_z,
+        audit_margin=args.audit_margin,
+        audit_candidates_per_group=args.audit_candidates_per_group,
+        fix_height=args.fix_height,
+        init_weights=init,
         iterations=args.iterations,
         n_screen=args.screen,
         n_simulate=args.simulate,
@@ -333,6 +416,32 @@ def main(argv=None):
     collect.add_argument("--seed", type=int, default=0)
     collect.add_argument("-o", "--out", type=str, default="data/train.npz")
     collect.set_defaults(func=_cmd_collect)
+
+    collect_joint = sub.add_parser(
+        "collect-joint",
+        help="resimulate existing geometries with independently varied return-side waveform gates",
+    )
+    _add_physics(collect_joint)
+    collect_joint.add_argument(
+        "--source", required=True,
+        help="joint archive whose geometries are reused; 20-D rows pad by mirroring before the return half is redrawn",
+    )
+    collect_joint.add_argument(
+        "--include", action="append", default=[],
+        help="already-simulated archive to keep (repeatable)",
+    )
+    collect_joint.add_argument("-o", "--out", type=str, required=True)
+    collect_joint.add_argument(
+        "--n-per-row", type=int, default=1,
+        help="independent return-gate draws per source geometry",
+    )
+    collect_joint.add_argument("--limit", type=int, default=None, help="max source rows to resample")
+    collect_joint.add_argument("--seed", type=int, default=200)
+    collect_joint.add_argument(
+        "--fix-height", action="store_true",
+        help="pin the seven path-height controls at 50 um",
+    )
+    collect_joint.set_defaults(func=_cmd_collect_joint)
 
     train = sub.add_parser("train", help="fit deterministic and stochastic heating networks")
     train.add_argument("-d", "--data", type=str, required=True)
@@ -453,6 +562,219 @@ def main(argv=None):
     field_cem.add_argument("--iterations", type=int, default=4, help="cross-entropy rounds after the first fit")
     field_cem.add_argument("--screen", type=int, default=1000, help="candidates scored by the surrogate each round")
     field_cem.add_argument("--simulate", type=int, default=40, help="new dynamics simulations each round")
+    field_cem.add_argument("--acquisition", choices=("nn", "thompson", "ts-then-nn", "hybrid"),
+                           help="use a fixed attempt budget per round (failures count)")
+    field_cem.add_argument("--ts-rounds", type=int, default=1,
+                           help="initial Thompson rounds for ts-then-nn")
+    field_cem.add_argument(
+        "--ranker", choices=("joint", "mean"), default="joint",
+        help="score candidates with the joint distribution model or a separately trained mean model",
+    )
+    field_cem.add_argument(
+        "--ranker-weights", type=str,
+        default="results/surrogate_by_amp_parts/mean_transformer.pt",
+        help="initial mean-only checkpoint, used with --ranker mean",
+    )
+    field_cem.add_argument(
+        "--racing-seeds", type=int, default=0,
+        help="shared seeds used to screen each simulated design; 0 uses every archived seed",
+    )
+    field_cem.add_argument(
+        "--promote", type=int, default=0,
+        help="screened designs promoted to every seed per round; 0 promotes every design",
+    )
+    field_cem.add_argument(
+        "--correlated-local", action="store_true",
+        help="correlate adjacent height and waveform moves in the incumbent-centered cloud",
+    )
+    field_cem.add_argument(
+        "--local-scale", type=float, default=1.0,
+        help="scale of the incumbent-centered proposal cloud",
+    )
+    field_cem.add_argument(
+        "--local-scales", type=float, nargs="+",
+        help="multiple incumbent-centered trust-region scales",
+    )
+    field_cem.add_argument(
+        "--local-fraction", type=float, default=0.5,
+        help="fraction of screened and simulated candidates assigned to local clouds",
+    )
+    field_cem.add_argument(
+        "--mean-ensemble", type=int, default=5,
+        help="independent mean transformers used for hybrid epistemic uncertainty",
+    )
+    field_cem.add_argument(
+        "--exploit", type=int, default=80,
+        help="hybrid slots selected by lowest ensemble mean",
+    )
+    field_cem.add_argument(
+        "--explore", type=int, default=16,
+        help="hybrid slots selected by cold-region ensemble disagreement",
+    )
+    field_cem.add_argument(
+        "--control", type=int, default=16,
+        help="hybrid slots selected randomly as an enrichment control",
+    )
+    field_cem.add_argument(
+        "--cold-rank-weight", type=float, default=1.0,
+        help="pairwise ranking-loss weight for cold designs",
+    )
+    field_cem.add_argument(
+        "--reference-weight", type=float, default=1.0,
+        help="loss weight for improvement relative to the current incumbent",
+    )
+    field_cem.add_argument(
+        "--cold-quantile", type=float, default=0.3,
+        help="fraction of the training batch emphasized by the cold ranking loss",
+    )
+    field_cem.add_argument(
+        "--reliability-power", type=float, default=1.0,
+        help="down-weight partial seed panels by (observed fraction)^power",
+    )
+    field_cem.add_argument(
+        "--race-seed-stages", type=int, nargs="+",
+        help="cumulative common-seed counts for successive-halving stages",
+    )
+    field_cem.add_argument(
+        "--race-promotions", type=int, nargs="+",
+        help="candidate counts retained between successive seed stages",
+    )
+    field_cem.add_argument(
+        "--local-delta-gp", action="store_true",
+        help="correct ensemble scores with a local GP on log improvement over the incumbent",
+    )
+    field_cem.add_argument(
+        "--local-thompson", action="store_true",
+        help="select hybrid exploration slots from correlated local-GP posterior draws",
+    )
+    field_cem.add_argument(
+        "--ranker-replay", type=str, nargs="+",
+        help="additional field archives used only to train the mean ranker",
+    )
+    field_cem.add_argument(
+        "--ranker-target-fraction", type=float, default=0.5,
+        help="fraction of replay minibatches assigned to the optimized field",
+    )
+    field_cem.add_argument(
+        "--ranker-epoch-samples", type=int, default=0,
+        help="replacement-sampled ranker examples per epoch; 0 uses the full replay table size",
+    )
+    field_cem.add_argument(
+        "--seed-delta", action="store_true",
+        help="rank with an ensemble that predicts paired per-seed improvement from Fourier noise draws",
+    )
+    field_cem.add_argument(
+        "--adaptive-trust", action="store_true",
+        help="expand local proposal scales after improvement and shrink them after a failed round",
+    )
+    field_cem.add_argument("--trust-expand", type=float, default=1.25)
+    field_cem.add_argument("--trust-shrink", type=float, default=0.70)
+    field_cem.add_argument("--trust-min-scale", type=float, default=0.01)
+    field_cem.add_argument("--trust-max-scale", type=float, default=0.40)
+    field_cem.add_argument(
+        "--adaptive-local-cem", action="store_true",
+        help="fit a multi-center local Gaussian and covariance from nearby audited elites",
+    )
+    field_cem.add_argument(
+        "--local-cem-centers", type=int, default=4,
+        help="quality-diverse elite centers retained by adaptive local CEM",
+    )
+    field_cem.add_argument(
+        "--local-cem-elite", type=int, default=32,
+        help="nearby audited elites used to learn the local CEM covariance",
+    )
+    field_cem.add_argument(
+        "--local-cem-radius", type=float, default=6.0,
+        help="maximum incumbent distance in baseline local-standard-deviation units",
+    )
+    field_cem.add_argument(
+        "--local-cem-shrinkage", type=float, default=0.25,
+        help="covariance shrinkage toward the smooth hand-designed local correlation",
+    )
+    field_cem.add_argument(
+        "--basins", type=int, default=1,
+        help="spatial elite basins maintained as separate Gaussian/refinement components",
+    )
+    field_cem.add_argument(
+        "--basin-elite", type=int, default=64,
+        help="cold completed designs clustered to initialize and update basin centers",
+    )
+    field_cem.add_argument(
+        "--basin-prune-after", type=int, default=0,
+        help="rounds before paired dominance may prune basins; 0 keeps every basin",
+    )
+    field_cem.add_argument(
+        "--basin-prune-z", type=float, default=1.645,
+        help="one-sided paired log-heating z threshold used to prune a basin",
+    )
+    field_cem.add_argument(
+        "--basin-prune-margin", type=float, default=0.10,
+        help="minimum relative disadvantage required in addition to paired confidence",
+    )
+    field_cem.add_argument(
+        "--basin-leader-fraction", type=float, default=0.50,
+        help="proposal fraction assigned to the current best basin before per-basin floors",
+    )
+    field_cem.add_argument(
+        "--global-discovery-fraction", type=float, default=0.0,
+        help="proposal fraction reserved for an unclustered global elite Gaussian",
+    )
+    field_cem.add_argument(
+        "--global-space-filling", action="store_true",
+        help="use an admissible Latin hypercube instead of the elite Gaussian for global discovery",
+    )
+    field_cem.add_argument(
+        "--global-gateway-gaussian", action="store_true",
+        help="fit one fixed wide full-covariance global Gaussian to the quality-diverse gateways",
+    )
+    field_cem.add_argument(
+        "--global-gateway-scale", type=float, default=1.25,
+        help="covariance inflation applied to the fixed quality-diverse gateway Gaussian",
+    )
+    field_cem.add_argument(
+        "--bridge-discovery-fraction", type=float, default=0.0,
+        help="proposal fraction reserved for interpolated, perturbed designs between active basins",
+    )
+    field_cem.add_argument(
+        "--gateway-pool", type=int, default=0,
+        help="cold completed archive pool considered for quality-diverse gateway selection; 0 uses basin elites",
+    )
+    field_cem.add_argument(
+        "--gateway-count", type=int, default=0,
+        help="quality-diverse archive gateways clustered into persistent basins; 0 uses basin elites",
+    )
+    field_cem.add_argument(
+        "--gateway-absolute", type=int, default=10,
+        help="absolute coldest gateways retained before quality-weighted maximin selection",
+    )
+    field_cem.add_argument(
+        "--gateway-quality-weight", type=float, default=0.75,
+        help="tradeoff favoring cold gateway rank over normalized maximin distance",
+    )
+    field_cem.add_argument(
+        "--audit-seed-count", type=int, default=0,
+        help="fresh paired seeds used to audit each round winner before incumbent replacement",
+    )
+    field_cem.add_argument(
+        "--audit-start-seed", type=int, default=1000,
+        help="first seed in the non-overlapping sequence of per-round audit panels",
+    )
+    field_cem.add_argument(
+        "--audit-z", type=float, default=1.0,
+        help="one-sided standard-error multiplier required for audit acceptance",
+    )
+    field_cem.add_argument(
+        "--audit-margin", type=float, default=0.0,
+        help="minimum relative fresh-panel improvement required for audit acceptance",
+    )
+    field_cem.add_argument(
+        "--audit-candidates-per-group", type=int, default=1,
+        help="search-ranked challengers audited per region; the first passing candidate is accepted",
+    )
+    field_cem.add_argument(
+        "--fix-height", action="store_true",
+        help="hold the seven path-height controls at 50 um and optimize the junction, bend radius, and waveform",
+    )
     field_cem.add_argument("--epochs", type=int, default=40)
     field_cem.add_argument("--patience", type=int, default=10)
     field_cem.add_argument("--seed", type=int, default=0)

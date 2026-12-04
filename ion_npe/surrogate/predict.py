@@ -18,13 +18,15 @@ from ion_npe.design import (
 )
 from ion_npe.trajectory import controls_stay_ordered, height_within_cap, s_of_tau, time_gate_samples
 
-from .layout import GATE_LIMIT, JOINT_DIM
+from .layout import GATE_LIMIT, JOINT_DIM, pad_legacy_joint_rows
 
 
 def joint_is_admissible(row, limit=GATE_LIMIT):
     """Geometry caps, a non-folding control polygon, and a monotone waveform."""
     values = np.asarray(row, dtype=float).reshape(-1)
     space = DesignSpace()
+    if values.size != space.dim + N_FREE_GATES:
+        values = pad_legacy_joint_rows(values)[0]
     if values.size != space.dim + N_FREE_GATES:
         raise ValueError("expected a {}-parameter joint vector".format(JOINT_DIM))
     design = space.unpack(values[:space.dim])
