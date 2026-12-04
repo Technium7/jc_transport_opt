@@ -147,9 +147,8 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
     ``gate_offsets`` moves the interior samples, the same freedom as the
     intermediate gates in the straight-line transport search. The ends stay
     at 0 and 1, and the spline still leaves and arrives at rest. The interior
-    gates are equally spaced and one sits at mid-path. A symmetric waveform
-    uses the five gates from the start through that center. The center offset
-    stays at zero, and the gates after it mirror the first four.
+    gates are equally spaced and one sits at mid-path. The center offset
+    stays at zero. Return-side gates are independent of the outbound gates.
     """
     a, b = curves
     knots = np.linspace(0.0, 1.0, int(n_gates) + 1)
@@ -169,8 +168,8 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
 def one_sided_time_gates(curves, n_gates=10, gate_offsets=None):
     """Interior gates on the first half, including the center gate.
 
-    Returns ``(tau, arc fraction)``. The last gate is at mid-path. Gates on
-    the return half are the mirrors of the first four and are not included.
+    Returns ``(tau, arc fraction)``. The last gate is at mid-path. Return-side
+    gates are omitted from this view.
     """
     knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
     center = 1 + (samples.size - 2) // 2

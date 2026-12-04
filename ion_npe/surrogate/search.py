@@ -62,6 +62,12 @@ def optimize_at_field(
     local_std = _std(space, lower, upper, 0.03)
     pinned = height_pin_columns(space) if fix_height else None
     weights = init_weights
+    archive_meta = dict(
+        speed_m_s=np.float64(simulate_kwargs.get("speed_m_s", np.nan)),
+        diabatic=np.bool_(simulate_kwargs.get("diabatic", True)),
+        heating=np.asarray(str(simulate_kwargs.get("heating", "end"))),
+        fix_height=np.bool_(fix_height),
+    )
     if pinned is not None:
         print("height controls pinned at 50 um", flush=True)
     print(
@@ -72,7 +78,7 @@ def optimize_at_field(
     )
     for step in range(int(iterations) + 1):
         table_path = out / "round_{}_train.npz".format(step)
-        _write_archive(table_path, rows, quanta, totals, sigma, simulate_kwargs["seeds"])
+        _write_archive(table_path, rows, quanta, totals, sigma, simulate_kwargs["seeds"], extra=archive_meta)
         table = load_field_data(table_path)
         split = make_split(table, holdout_fields=(), seed=seed + step)
         config = _config(weights)
@@ -129,7 +135,7 @@ def optimize_at_field(
             )
         best_now = float(np.nanmin(totals))
         print("  best so far {:.6g} over {} simulations".format(best_now, len(totals)), flush=True)
-        _write_archive(out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"], origin)
+        _write_archive(out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"], origin, extra=archive_meta)
 
     finite = np.isfinite(totals)
     plot_i = int(np.argmin(np.where(finite, totals, np.inf)))
@@ -141,7 +147,7 @@ def optimize_at_field(
         total_quanta=float(totals[plot_i]),
         title="best design at {:.4g} V/m, {:.3g} quanta".format(sigma, float(totals[plot_i])),
     )
-    _write_archive(out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"], origin)
+    _write_archive(out / "joint.npz", rows, quanta, totals, sigma, simulate_kwargs["seeds"], origin, extra=archive_meta)
     print(
         "saved {}  best {:.6g} quanta  origin {}".format(out, float(totals[plot_i]), origin[plot_i]),
         flush=True,
@@ -158,7 +164,7 @@ def _config(path):
     return SurrogateConfig(**values)
 
 
-def _write_archive(path, rows, quanta, totals, sigma, seeds, origin=None):
+def _write_archive(path, rows, quanta, totals, sigma, seeds, origin=None, extra=None):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(
@@ -171,4 +177,6 @@ def _write_archive(path, rows, quanta, totals, sigma, seeds, origin=None):
     )
     if origin is not None:
         payload["origin"] = np.asarray(origin, dtype="U16")
+    if extra:
+        payload.update(extra)
     np.savez(path, **payload)

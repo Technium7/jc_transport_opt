@@ -5,8 +5,9 @@ radius ``cross_s``, and seven height controls from the start to the crossing.
 The time profile stays at ``(a, b) = (3, 1.5)``. ``cross_s`` fixes the bend
 ``(x, y)``. Those
 coordinates are not separate search parameters. The start and the end stay at
-50 um. The return height copies the inbound height, the way the return
-waveform copies the outbound gates. ``cross_s`` and each height control stay
+50 um. The return height copies the inbound height. Waveform gates on the
+return half are free (the center gate stays at 0); a four-gate vector is
+still expanded by mirroring. ``cross_s`` and each height control stay
 within 15 um of the RF center. The arm ``(x, y)`` stays on the developed path.
 """
 
@@ -84,40 +85,61 @@ def symmetric_gate_offsets(offsets):
     return values
 
 
-# Outbound gates of a symmetric waveform. The center gate is fixed at 0, and
-# the return half is the mirror of these four, so a search stores only these.
-N_FREE_GATES = 4
-N_SPLINE_GATES = 2 * N_FREE_GATES + 1
+# Nine interior spline gates: four outbound, a fixed center, four return.
+# Diabatic transport does not force the return half to mirror the outbound
+# half, so a joint vector stores all eight. A legacy four-gate vector is
+# still expanded by mirroring.
+N_OUTBOUND_GATES = 4
+N_RETURN_GATES = 4
+N_FREE_GATES = N_OUTBOUND_GATES + N_RETURN_GATES
+N_SPLINE_GATES = N_OUTBOUND_GATES + 1 + N_RETURN_GATES
 N_TIME_GATES = N_SPLINE_GATES + 1
 
 
-def expand_free_gates(free):
-    """Nine round-trip offsets from the four outbound gates.
+def stored_gate_offsets(offsets):
+    """Eight stored gates: outbound then return. The center gate is omitted.
 
-    A vector that is already nine offsets is symmetrized instead. The center
-    gate stays at 0.
+    Four values are the legacy outbound-only encoding; the return half is
+    filled with ``-outbound[::-1]``. Nine spline offsets drop the center.
+    """
+    values = np.asarray(offsets, dtype=float).reshape(-1)
+    if values.size == N_OUTBOUND_GATES:
+        return np.concatenate([values, -values[::-1]]).astype(float, copy=False)
+    if values.size == N_FREE_GATES:
+        return values.astype(float, copy=True)
+    if values.size == N_SPLINE_GATES:
+        return np.concatenate([values[:N_OUTBOUND_GATES], values[-N_RETURN_GATES:]]).astype(
+            float, copy=True
+        )
+    raise ValueError(
+        "waveform gates must be {}, {}, or {} offsets, got {}".format(
+            N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES, values.size
+        )
+    )
+
+
+def expand_free_gates(free):
+    """Nine round-trip offsets from stored free gates.
+
+    Four values still mirror (legacy archives). Eight values set outbound and
+    return independently. Nine values keep the spline, with the center gate
+    pinned at 0.
     """
     values = np.asarray(free, dtype=float).reshape(-1)
     if values.size == N_SPLINE_GATES:
-        return symmetric_gate_offsets(values)
-    if values.size != N_FREE_GATES:
-        raise ValueError(
-            "waveform gates must be {} free offsets or {} round-trip offsets, got {}".format(
-                N_FREE_GATES, N_SPLINE_GATES, values.size
-            )
-        )
+        full = values.astype(float, copy=True)
+        full[N_OUTBOUND_GATES] = 0.0
+        return full
+    stored = stored_gate_offsets(values)
     full = np.zeros(N_SPLINE_GATES)
-    full[:N_FREE_GATES] = values
-    full[-N_FREE_GATES:] = -values[::-1]
+    full[:N_OUTBOUND_GATES] = stored[:N_OUTBOUND_GATES]
+    full[-N_RETURN_GATES:] = stored[N_OUTBOUND_GATES:]
     return full
 
 
 def free_gate_offsets(offsets):
-    """The four outbound gates. A round-trip vector is symmetrized first."""
-    values = np.asarray(offsets, dtype=float).reshape(-1)
-    if values.size == N_FREE_GATES:
-        return values.astype(float, copy=True)
-    return expand_free_gates(values)[:N_FREE_GATES].copy()
+    """The eight stored gates (outbound then return)."""
+    return stored_gate_offsets(offsets)
 
 
 def bend_centerline(bend_x, handle, end_handle, cross_s, n=4000):
@@ -302,17 +324,19 @@ class TransportDesign:
         offsets = np.asarray(self.gate_offsets, dtype=float).reshape(-1)
         if offsets.size == 0:
             offsets = np.zeros(n_interior)
+        if offsets.size in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
+            offsets = expand_free_gates(offsets)
         if offsets.size != n_interior:
             raise ValueError(
                 "gate_offsets must have length {}, one per interior time gate".format(n_interior)
             )
-        self.gate_offsets = symmetric_gate_offsets(offsets)
+        self.gate_offsets = offsets
 
     def __setattr__(self, name, value):
         if name == "gate_offsets":
             value = np.asarray(value, dtype=float).reshape(-1)
-            if value.size:
-                value = symmetric_gate_offsets(value)
+            if value.size in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
+                value = expand_free_gates(value)
         if name == "z_arm":
             value = float(ION_HEIGHT)
         if name == "cross_s" and not isinstance(value, property):

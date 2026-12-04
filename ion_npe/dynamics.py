@@ -29,6 +29,30 @@ def hold_steps(voltage_update_s, sim_dt=SIM_DT):
     return max(int(round(voltage_update_s / sim_dt)), 1)
 
 
+def path_velocity(r0, sim_dt=SIM_DT):
+    """Lab velocity of the design path, m/s. Rest at both ends."""
+    r0 = np.asarray(r0, dtype=float)
+    if len(r0) < 2:
+        raise ValueError("path needs at least two samples")
+    velocity = np.gradient(r0, float(sim_dt), axis=0)
+    velocity[0] = 0.0
+    velocity[-1] = 0.0
+    return velocity
+
+
+def path_acceleration(r0, sim_dt=SIM_DT):
+    """Lab acceleration of the design path, m/s^2, from the transport waveform.
+
+    The spline leaves and arrives at rest, so the ends are zero. Interior
+    samples are the second derivative of the same path the integrator uses.
+    """
+    velocity = path_velocity(r0, sim_dt)
+    accel = np.gradient(velocity, float(sim_dt), axis=0)
+    accel[0] = 0.0
+    accel[-1] = 0.0
+    return accel
+
+
 def path_directions(points):
     """Orthonormal frame, shape ``(n, 3, 3)``.
 
@@ -196,10 +220,7 @@ def integrate(
     if n_steps < 1:
         raise ValueError("path needs at least two samples")
     n_hold = max(int(n_hold), 1)
-    v_raw = np.gradient(r0, sim_dt, axis=0)
-    v_path = v_raw.copy()
-    v_path[0] = 0.0
-    v_path[-1] = 0.0
+    v_path = path_velocity(r0, sim_dt)
     a_noise = _noise_accel(directions, e_path)
 
     pos = r0[0].copy() if r_init is None else np.asarray(r_init, dtype=float).copy()
@@ -259,10 +280,7 @@ def integrate_acceleration(
     if n_steps < 1:
         raise ValueError("path needs at least two samples")
     n_hold = max(int(n_hold), 1)
-    v_raw = np.gradient(r0, sim_dt, axis=0)
-    v_path = v_raw.copy()
-    v_path[0] = 0.0
-    v_path[-1] = 0.0
+    v_path = path_velocity(r0, sim_dt)
     a_noise = _noise_accel(directions, e_path)
 
     def acc_at(pos, step):
