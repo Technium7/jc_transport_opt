@@ -38,7 +38,7 @@ if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
   exit 1
 fi
 
-physics=(--speed 100 --noise 10 --heating end --diabatic --fix-height)
+physics=(--speed 100 --voltage-ns 10 --noise 10 --heating end --diabatic --fix-height)
 refinement_jobs=()
 for path in "${branches[@]}"; do
   region_index="${path##*/branch_}"

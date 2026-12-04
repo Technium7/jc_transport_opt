@@ -39,6 +39,8 @@ if source["rows"].shape[1] != 24:
 payload = {}
 for key in source.files:
     values = source[key]
+    if key == "voltage_update_s":
+        continue
     if key in row_keys and getattr(values, "shape", ()) and values.shape[0] == n:
         payload[key] = values[index:index + 1]
     else:
@@ -48,7 +50,7 @@ np.savez("${incumbent}", **payload)
 print("wrote incumbent", "${incumbent}", "from index", index)
 PY
 
-physics=(--speed 100 --noise 10 --heating end --diabatic --fix-height)
+physics=(--speed 100 --voltage-ns 10 --noise 10 --heating end --diabatic --fix-height)
 
 collect_job=$(sbatch --parsable --time=8:00:00 --job-name=100ms-spl-col \
   --export=ALL,ION_NPE_ROOT="${code}",SOURCE_ARCHIVE="${source_archive}",OUT_ARCHIVE="${workflow_root}/base",WINNER_ARCHIVE="${winner_archive}",WINNER_INDEX="${winner_index}" \

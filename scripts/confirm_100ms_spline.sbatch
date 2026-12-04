@@ -48,5 +48,5 @@ done
 "${PYTHON}" -u scripts/confirm_field.py \
   "${args[@]}" \
   --start-seed "${final_start_seed}" --count 64 --workers 16 \
-  --speed 100 --diabatic --heating end \
+  --speed 100 --voltage-ns 10 --diabatic --heating end \
   --out "${workflow_root}/confirmation"

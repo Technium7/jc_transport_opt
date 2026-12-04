@@ -39,6 +39,7 @@ echo "host $(hostname)  tasks ${SLURM_NTASKS}  start $(date)"
 echo "code ${PROJECT_DIR}"
 echo "collect-joint source ${source_archive}"
 echo "winner ${winner_archive} index ${winner_index}"
+echo "voltage hold 10 ns"
 
 srun --overlap --ntasks="${SLURM_NTASKS}" \
   --ntasks-per-node="${SLURM_NTASKS_PER_NODE:-${SLURM_NTASKS}}" \
@@ -47,7 +48,7 @@ srun --overlap --ntasks="${SLURM_NTASKS}" \
   --source "${source_archive}" \
   --n-per-row 1 \
   --seed 200 \
-  --speed 100 --noise 10 --heating end --diabatic --fix-height \
+  --speed 100 --voltage-ns 10 --noise 10 --heating end --diabatic --fix-height \
   -o "${out_archive}"
 
 srun --overlap --ntasks="${SLURM_NTASKS}" \
@@ -57,6 +58,6 @@ srun --overlap --ntasks="${SLURM_NTASKS}" \
   --archive "${out_archive}/joint.npz" \
   --source "${winner_archive}" \
   --index "${winner_index}" \
-  --speed 100 --noise 10 --heating end --diabatic --fix-height
+  --speed 100 --voltage-ns 10 --noise 10 --heating end --diabatic --fix-height
 
 echo "finished $(date)"

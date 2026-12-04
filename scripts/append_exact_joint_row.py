@@ -23,6 +23,7 @@ def main():
     parser.add_argument("--index", type=int, required=True)
     parser.add_argument("--origin", default="qd-winner")
     parser.add_argument("--speed", type=float, default=100.0)
+    parser.add_argument("--voltage-ns", type=float, default=10.0)
     parser.add_argument("--noise", type=float, default=10.0)
     parser.add_argument("--heating", default="end")
     parser.add_argument("--diabatic", action="store_true")
@@ -51,6 +52,8 @@ def main():
             "heating": str(archive["heating"].item() if getattr(archive["heating"], "shape", ()) == () else archive["heating"]),
             "diabatic": bool(archive["diabatic"]),
         }
+        if "voltage_update_s" in archive.files:
+            saved["voltage_update_s"] = float(archive["voltage_update_s"])
     if rows.shape[1] != width:
         raise SystemExit("archive width {} is not {}".format(rows.shape[1], width))
     if any(_row_key(existing) == _row_key(prepared) for existing in rows):
@@ -58,6 +61,7 @@ def main():
         return
     kwargs = simulation_settings({
         "speed_m_s": args.speed,
+        "voltage_update_s": args.voltage_ns * 1e-9,
         "noise_std_Vm": args.noise,
         "heating": args.heating,
         "diabatic": bool(args.diabatic),
@@ -66,8 +70,11 @@ def main():
     for key, expected in (
         ("noise_std_Vm", args.noise),
         ("speed_m_s", args.speed),
+        ("voltage_update_s", args.voltage_ns * 1e-9),
         ("diabatic", bool(args.diabatic)),
     ):
+        if key not in saved:
+            continue
         actual = saved[key]
         matches = actual == expected if key == "diabatic" else np.isclose(actual, expected)
         if not matches:
