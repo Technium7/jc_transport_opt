@@ -331,6 +331,7 @@ def _cmd_field_cem(args):
         patience=args.patience,
         seed=args.seed,
         simulate_kwargs=_physics(args),
+        fix_height=args.fix_height,
     )
 
 
@@ -347,6 +348,7 @@ def _cmd_joint(args):
         seed=args.seed,
         latin_scale=args.latin_scale,
         simulate_kwargs=_physics(args),
+        fix_height=args.fix_height,
     )
 
 
@@ -536,6 +538,11 @@ def main(argv=None):
     joint.add_argument("--epochs", type=int, default=40)
     joint.add_argument("--lbfgs", type=int, default=20)
     joint.add_argument("--seed", type=int, default=0)
+    joint.add_argument(
+        "--fix-height",
+        action="store_true",
+        help="pin h0_z through h6_z at 50 um",
+    )
     joint.set_defaults(func=_cmd_joint)
 
     field_cem = sub.add_parser(
@@ -771,6 +778,11 @@ def main(argv=None):
     field_cem.add_argument("--epochs", type=int, default=40)
     field_cem.add_argument("--patience", type=int, default=10)
     field_cem.add_argument("--seed", type=int, default=0)
+    field_cem.add_argument(
+        "--fix-height",
+        action="store_true",
+        help="pin h0_z through h6_z at 50 um",
+    )
     field_cem.set_defaults(func=_cmd_field_cem, noise=10.0)
 
     sweep = sub.add_parser(

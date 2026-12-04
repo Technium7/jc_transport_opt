@@ -26,6 +26,7 @@ from ion_npe.joint import (
     _std,
     _unpack,
     project_joint_row,
+    height_pin_columns,
 )
 from ion_npe.plotting import plot_best_design, plot_trajectory
 from ion_npe.simulate import simulation_settings, total_heating
@@ -295,6 +296,7 @@ def optimize_at_field(
             ])
     rng = np.random.default_rng(seed)
     local_std = _std(space, lower, upper, 0.03)
+    pinned = height_pin_columns(space) if fix_height else None
     weights = init_weights
     mean_weights = ranker_weights
     delta_weights = None
