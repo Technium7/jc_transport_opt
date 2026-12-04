@@ -136,6 +136,20 @@ class JointSearchTests(unittest.TestCase):
         z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
         np.testing.assert_allclose(pinned[z_index], ION_HEIGHT)
 
+    def test_resample_return_keeps_source_heights_when_unfixed(self):
+        from ion_npe.constants import ION_HEIGHT
+        space = DesignSpace()
+        row = project_joint_row(np.concatenate([space.nominal(), np.zeros(N_OUTBOUND_GATES)]))
+        z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
+        row[z_index] = ION_HEIGHT + 0.08
+        varied = resample_return_gates(
+            row, np.random.default_rng(3), n_per_row=4, fix_height=False,
+        )
+        self.assertGreaterEqual(len(varied), 1)
+        for drawn in varied:
+            np.testing.assert_allclose(drawn[z_index], ION_HEIGHT + 0.08)
+            np.testing.assert_allclose(drawn[:9], row[:9])
+
 
 if __name__ == "__main__":
     unittest.main()

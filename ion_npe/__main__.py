@@ -36,7 +36,7 @@ from .demo import run_demo
 from .joint import collect_independent_return, collect_noise_sweep, optimize_joint
 from .local import optimize_local
 from .pathopt import optimize_trajectory
-from .plotting import plot_trajectory
+from .plotting import plot_archive_winner, plot_trajectory
 from .schedule import optimize_schedule
 from .simulate import simulate_design, total_heating
 from .study import run_study
@@ -124,6 +124,18 @@ def _cmd_simulate(args):
         out.parent.mkdir(parents=True, exist_ok=True)
         plot_trajectory(design, path_geometry(design), out)
         print("wrote {}".format(out))
+
+
+def _cmd_plot_winner(args):
+    written = plot_archive_winner(
+        args.archive,
+        args.out,
+        index=args.index,
+        seed=args.seed,
+        simulate=not args.skip_simulate,
+    )
+    for path in written:
+        print("wrote {}".format(path))
 
 
 def _cmd_collect_joint(args):
@@ -440,6 +452,23 @@ def main(argv=None):
         help="pin the seven path-height controls at 50 um",
     )
     collect_joint.set_defaults(func=_cmd_collect_joint)
+
+    plot_winner = sub.add_parser(
+        "plot-winner",
+        help="render plot_best_design, plot_trajectory, and the simulated ion path for one joint archive row",
+    )
+    plot_winner.add_argument("-i", "--archive", required=True, help="joint.npz from a CEM or collection run")
+    plot_winner.add_argument("-o", "--out", required=True, help="directory for best_design.png, best_path.png, ion_trajectory.png")
+    plot_winner.add_argument(
+        "--index", type=int, default=None,
+        help="row to plot; default is the lowest-heating eligible design",
+    )
+    plot_winner.add_argument("--seed", type=int, default=0, help="stray-field seed for the recorded ion path")
+    plot_winner.add_argument(
+        "--skip-simulate", action="store_true",
+        help="only draw the geometric well path and waveform, skip the Verlet ion",
+    )
+    plot_winner.set_defaults(func=_cmd_plot_winner)
 
     train = sub.add_parser("train", help="fit deterministic and stochastic heating networks")
     train.add_argument("-d", "--data", type=str, required=True)

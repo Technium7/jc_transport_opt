@@ -21,6 +21,7 @@ from ion_npe.dynamics import (
     heating_rate,
     hold_steps,
     integrate,
+    integrate_acceleration,
     path_directions,
     path_frame_noise,
 )
@@ -125,6 +126,26 @@ class DynamicsTests(unittest.TestCase):
         self.assertLess(moved["final_quanta"][1], 1e-6 * expected)
         self.assertAlmostEqual(moved["peak_quanta"][0], expected, delta=1e-2 * expected)
         self.assertGreater(L_SCALE, 0.0)
+
+    def test_acceleration_record_keeps_the_ion_path(self):
+        n = 21
+        r0 = np.zeros((n, 3))
+        r0[:, 0] = np.linspace(0.0, 1e-6, n)
+        omega = 2.0 * np.pi * 1.0e6
+        omega2 = np.full((n, 3), omega ** 2)
+        directions = np.repeat(np.eye(3)[None, :, :], n, axis=0)
+
+        def acc(_pos, _hold):
+            return np.zeros(3)
+
+        traced = integrate_acceleration(
+            r0, omega2, directions, n_hold=1, acceleration=acc, heating="off", record=True,
+        )
+        self.assertEqual(len(traced["t_s"]), len(traced["ion_xyz_m"]))
+        self.assertEqual(traced["ion_xyz_m"].shape, traced["well_xyz_m"].shape)
+        np.testing.assert_allclose(traced["well_xyz_m"][0], r0[0])
+        np.testing.assert_allclose(traced["well_xyz_m"][-1], r0[-1])
+        self.assertEqual(traced["quanta_t"].shape[-1], 3)
 
 
 if __name__ == "__main__":

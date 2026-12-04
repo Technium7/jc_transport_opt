@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .constants import ION_HEIGHT, L_SCALE
+from .constants import ION_HEIGHT, L_SCALE, TRANSPORT_SPEED_M_S
 from .dataset import design_is_admissible
 from .design import (
     DesignSpace,
@@ -1069,6 +1069,7 @@ def optimize_joint(
     plot_best_design(
         design, out / "best_design.png",
         reference=space.nominal_design(), total_quanta=float(totals[plot_i]),
+        speed_m_s=float(simulate_kwargs.get("speed_m_s", TRANSPORT_SPEED_M_S)),
     )
     _save_cache(cache, rows, quanta, totals, n_train, origin)
     unit = space.to_unit(rows[latin, :-N_FREE_GATES])

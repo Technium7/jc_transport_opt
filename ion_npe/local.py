@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from .active import active_ranking
-from .constants import L_SCALE
+from .constants import L_SCALE, TRANSPORT_SPEED_M_S
 from .design import DesignSpace
 from .joint import (
     N_FREE_GATES, _admissible, _bounds, _location, _shifts, _simulate_row, _unpack,
@@ -478,6 +478,7 @@ def optimize_local(
     plot_best_design(
         design, out / "best_design.png",
         reference=space.nominal_design(), total_quanta=float(totals[best_i]),
+        speed_m_s=float(simulate_kwargs.get("speed_m_s", TRANSPORT_SPEED_M_S)),
     )
 
     def _best_tag(suffix):

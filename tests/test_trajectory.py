@@ -12,6 +12,8 @@ from ion_npe.trajectory import (
     end_point,
     height_fractions,
     height_within_cap,
+    interior_time_gate_labels,
+    interior_time_gates,
     one_sided_time_gates,
     path_geometry,
     s_of_tau,
@@ -54,6 +56,14 @@ class TrajectoryTests(unittest.TestCase):
         tau_gates, shown = one_sided_time_gates(design.curves, design.n_time_gates, gates)
         self.assertEqual(len(shown), 5)
         self.assertAlmostEqual(float(tau_gates[-1]), 0.5)
+        all_tau, all_frac = interior_time_gates(design.curves, design.n_time_gates, gates)
+        self.assertEqual(len(all_frac), 9)
+        self.assertGreater(float(all_tau[-1]), 0.5)
+        np.testing.assert_allclose(all_tau[:5], tau_gates)
+        self.assertEqual(
+            interior_time_gate_labels(len(all_frac)),
+            ["g0", "g1", "g2", "g3", "mid", "g4", "g5", "g6", "g7"],
+        )
         np.testing.assert_allclose(symmetric_gate_offsets(gates), gates)
         tau = np.linspace(0.0, 1.0, 241)
         distance = s_of_tau(tau, design.curves, design.n_time_gates, gates)
@@ -151,6 +161,15 @@ class TrajectoryTests(unittest.TestCase):
         design.interior_z = np.full(N_INTERIOR, 1.8)
         design.height_z = np.full(7, 1.8)
         self.assertFalse(height_within_cap(design))
+
+    def test_waveform_samples_scale_with_the_requested_speed(self):
+        from ion_npe.plotting import _motion
+
+        design = DesignSpace().nominal_design()
+        _xyz, _distance, slow = _motion(design, n=160, speed_m_s=7.5)
+        _xyz, _distance, fast = _motion(design, n=160, speed_m_s=100.0)
+        ratio = float(np.nanmax(fast)) / max(float(np.nanmax(slow)), 1e-12)
+        self.assertGreater(ratio, 10.0)
 
 
 if __name__ == "__main__":
