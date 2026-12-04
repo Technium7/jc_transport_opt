@@ -324,7 +324,7 @@ def cloud_summary_loss(pred, quanta, mask, cv_floor=1e-3):
     return torch.where(enough, per_design, torch.zeros_like(per_design))
 
 
-def cold_pairwise_rank_loss(log_score, true_total, sigma, cold_quantile=0.3):
+def cold_pairwise_rank_loss(log_score, true_total, sigma, cold_quantile=0.3, weights=None):
     """Soft ranking loss that emphasizes the colder designs inside each field."""
     labels = torch.round(sigma.detach() * 1e8).to(dtype=torch.int64)
     total = log_score.new_zeros(())
@@ -340,7 +340,12 @@ def cold_pairwise_rank_loss(log_score, true_total, sigma, cold_quantile=0.3):
         if not bool(use.any()):
             continue
         pair = F.softplus(score[:, None] - score[None, :])
-        total = total + pair[use].mean()
+        if weights is None:
+            total = total + pair[use].mean()
+        else:
+            group_weight = weights[chosen].to(dtype=pair.dtype)
+            pair_weight = group_weight[:, None] * group_weight[None, :]
+            total = total + (pair[use] * pair_weight[use]).sum() / pair_weight[use].sum().clamp_min(1e-12)
         groups += 1
     if groups == 0:
         return log_score.sum() * 0.0
@@ -507,7 +512,21 @@ def shape_objective(
     return pair[active].mean(), pair
 
 
-def mean_objective(pred, quanta, mask, lambda_mean=1.0, lambda_typical=1.0):
+def mean_objective(
+    pred,
+    quanta,
+    mask,
+    sigma=None,
+    lambda_mean=1.0,
+    lambda_typical=1.0,
+    lambda_rank=0.0,
+    cold_quantile=0.3,
+    reliability_power=0.0,
+    reference_pred=None,
+    reference_total=None,
+    lambda_reference=0.0,
+    reference_sigma=None,
+):
     """Log error of the arithmetic mean and of the typical (median) value.
 
     This loss does not read a ratio curve. Pairs with no positive sample mean
@@ -531,7 +550,55 @@ def mean_objective(pred, quanta, mask, lambda_mean=1.0, lambda_typical=1.0):
     keep = keep & positive.any(dim=-1)
     if not bool(keep.any()):
         raise ValueError("mean loss received no positive sample means")
-    return pair[keep].mean(), pair
+    # Partial racing panels contain a noisier estimate of the arithmetic mean.
+    # The archive keeps the full panel width, so n_valid / n_panel supplies a
+    # stable reliability weight without trying to estimate a variance from only
+    # a handful of heavy-tailed samples.
+    count = mask.to(dtype=pair.dtype).sum(dim=-1)
+    fraction = count / max(int(mask.shape[-1]), 1)
+    reliability = fraction.clamp_min(1e-6).pow(float(reliability_power))
+    base = (pair[keep] * reliability[keep]).sum() / reliability[keep].sum().clamp_min(1e-12)
+
+    predicted_total = mean.sum(dim=-1).clamp_min(1e-30)
+    observed_total = _seed_mean_total(quanta, mask).clamp_min(1e-30)
+    rank = predicted_total.sum() * 0.0
+    if sigma is not None and float(lambda_rank) > 0.0:
+        rank = cold_pairwise_rank_loss(
+            torch.log(predicted_total), observed_total, sigma,
+            cold_quantile=float(cold_quantile),
+            weights=reliability,
+        )
+
+    reference = predicted_total.sum() * 0.0
+    if reference_pred is not None and reference_total is not None and float(lambda_reference) > 0.0:
+        ref_mean = reference_pred["mean"].to(dtype=torch.float64).clamp_min(1e-30)
+        ref_predicted_total = ref_mean.sum(dim=-1).clamp_min(1e-30)
+        ref_observed_total = torch.as_tensor(
+            reference_total, dtype=torch.float64, device=predicted_total.device,
+        ).reshape(-1)
+        if ref_observed_total.numel() == 1:
+            ref_observed_total = ref_observed_total.expand_as(predicted_total)
+        if ref_observed_total.shape != predicted_total.shape:
+            raise ValueError("reference total must be scalar or one value per design")
+        relative_error = (
+            torch.log(predicted_total) - torch.log(ref_predicted_total)
+            - torch.log(observed_total) + torch.log(ref_observed_total.clamp_min(1e-30))
+        ).square()
+        reference_keep = keep
+        if reference_sigma is not None:
+            if sigma is None:
+                raise ValueError("reference field needs sigma labels")
+            reference_keep = reference_keep & torch.isclose(
+                sigma.to(dtype=torch.float64),
+                torch.as_tensor(reference_sigma, dtype=torch.float64, device=sigma.device),
+            )
+        if bool(reference_keep.any()):
+            reference = (
+                relative_error[reference_keep] * reliability[reference_keep]
+            ).sum() / reliability[reference_keep].sum().clamp_min(1e-12)
+
+    loss = base + float(lambda_rank) * rank + float(lambda_reference) * reference
+    return loss, pair
 
 
 def predictive_nll(pred, quanta, mask, n_quad=16):

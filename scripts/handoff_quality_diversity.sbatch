@@ -11,7 +11,7 @@
 #SBATCH --error=/share/mehta/zx296/slurm_jobs/handoff-qd-%j.err
 
 set -euo pipefail
-cd /share/mehta/zx296/jc_transport_opt
+cd /share/mehta/zx296/jc_transport_opt_100ms_fixqd
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
