@@ -38,7 +38,7 @@ class LocalNeighborhoodTests(unittest.TestCase):
             [
                 "cross_s",
                 "h0_z", "h1_z", "h2_z", "h3_z", "h4_z", "h5_z",
-                "h6_z", "h7_z", "h8_z", "h9_z", "h10_z",
+                "h6_z", "h7_z", "h8_z",
             ],
         )
         self.assertTrue(any(name.endswith("_z") for name in space.names))

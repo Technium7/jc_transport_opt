@@ -1,8 +1,8 @@
 """Trajectory search over the bend radius and the path height.
 
-The junction stays at the developed design. One height sits on every waveform
-knot, including the start, the crossing, and the end, and stays within 10 um
-of 50 um. Time-gate offsets move with the path.
+The junction stays at the developed design. One height sits on every interior
+waveform knot, including the crossing, and stays within 10 um of 50 um. The
+start and the end stay at 50 um. Time-gate offsets move with the path.
 """
 
 from pathlib import Path

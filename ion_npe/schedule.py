@@ -16,7 +16,7 @@ import numpy as np
 from .design import DesignSpace, N_FREE_GATES, expand_free_gates
 from .simulate import force_line, simulate_design, simulation_settings, stray_field_line, total_heating
 from .train import train_predictor
-from .trajectory import one_sided_time_gates, s_of_tau, time_gate_samples
+from .trajectory import s_of_tau, time_gate_samples, waveform_time_gates
 
 
 def schedule_is_admissible(offsets, curves, n_gates, limit=0.10, gap=0.015):
@@ -108,8 +108,8 @@ def _plot_time_law(curves, n_gates, best_offsets, out):
     tau = np.linspace(0.0, 1.0, 400)
     nominal = s_of_tau(tau, curves, n_gates)
     best = s_of_tau(tau, curves, n_gates, best_offsets)
-    nominal_tau, nominal_gates = one_sided_time_gates(curves, n_gates)
-    best_tau, best_gates = one_sided_time_gates(curves, n_gates, best_offsets)
+    nominal_tau, nominal_gates = waveform_time_gates(curves, n_gates)
+    best_tau, best_gates = waveform_time_gates(curves, n_gates, best_offsets)
     fig, ax = plt.subplots(figsize=(6.2, 4.0))
     ax.plot(tau, nominal, color="#4C78A8", label="nominal waveform")
     ax.plot(tau, best, color="#E45756", label="optimized gates")

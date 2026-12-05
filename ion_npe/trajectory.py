@@ -1,12 +1,12 @@
 """Three-dimensional transport path and the time law that moves along it.
 
-The ion starts at ``(x_start, 0)`` and ends at the reflection of that point.
-One height sits on every waveform knot, including the start, the crossing,
-and the end. Each of those heights is free. The return does not copy the
-outbound heights. The arm ``(x, y)`` stays on the developed path. The bend
-radius ``cross_s`` fixes the bend ``(x, y)``. ``z`` is a cubic Hermite
-spline through those stations, so it stays between them. It is not solved
-from a height model. The time law is still the original cubic spline.
+The ion starts at ``(x_start, 0, 50 um)`` and ends at the reflection of that
+point, also at 50 um. One free height sits on every interior waveform knot,
+including the crossing. The return does not copy the outbound heights. The
+arm ``(x, y)`` stays on the developed path. The bend radius ``cross_s`` fixes
+the bend ``(x, y)``. ``z`` is a cubic Hermite spline through the fixed ends
+and those free stations, so it stays between them. It is not solved from a
+height model. The time law is still the original cubic spline.
 """
 
 import numpy as np
@@ -147,9 +147,8 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
     ``gate_offsets`` moves the interior samples, the same freedom as the
     intermediate gates in the straight-line transport search. The ends stay
     at 0 and 1, and the spline still leaves and arrives at rest. The interior
-    gates are equally spaced and one sits at mid-path. A symmetric waveform
-    uses the five gates from the start through that center. The center offset
-    stays at zero, and the gates after it mirror the first four.
+    gates are equally spaced and one sits at mid-path. The center offset
+    stays at zero. The return gates are independent of the outbound gates.
     """
     a, b = curves
     knots = np.linspace(0.0, 1.0, int(n_gates) + 1)
@@ -169,12 +168,24 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
 def one_sided_time_gates(curves, n_gates=10, gate_offsets=None):
     """Interior gates on the first half, including the center gate.
 
-    Returns ``(tau, arc fraction)``. The last gate is at mid-path. Gates on
-    the return half are the mirrors of the first four and are not included.
+    Returns ``(tau, arc fraction)``. The last gate is at mid-path. The return
+    gates are omitted. Use ``waveform_time_gates`` when the return half is
+    independent and every gate should be shown.
     """
     knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
     center = 1 + (samples.size - 2) // 2
     return knots[1:center + 1], samples[1:center + 1]
+
+
+def waveform_time_gates(curves, n_gates=10, gate_offsets=None):
+    """Every interior waveform gate, outbound and return.
+
+    Returns ``(tau, arc fraction)``. The ends are fixed at 0 and 1 and are
+    not included. The center gate is included and its offset stays at zero.
+    Return gates are not mirrors of the outbound gates.
+    """
+    knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
+    return knots[1:-1], samples[1:-1]
 
 
 def s_of_tau(tau, curves, n_gates=10, gate_offsets=None):
@@ -209,24 +220,29 @@ def arm_polygon(design):
 def control_polygon(design):
     """Clamped ``(x, y, z)`` controls of the inbound bend.
 
-    The curve leaves the arm at ``z_bend`` and arrives at ``z_cross``.
-    ``handle`` sets the tangent on the arm. ``end_handle`` is shorter, so the
-    two squares at the crossing continue the tightening of the free controls.
-    Interior ``(x, y)`` is the tangent-matched bend at radius ``cross_s``.
-    Those coordinates stay on that curve. The crossing stays on the +120
-    degree line so the return path is its reflection.
+    The polygon stays at ``z_bend``. The waveform is arc length along that
+    flat centerline, so a free ion height does not move the waveform control
+    points or bunch the ``(x, y)`` samples. ``path_height`` applies the ion
+    height afterward, including the free crossing. ``handle`` sets the
+    tangent on the arm. ``end_handle`` is shorter, so the two squares at the
+    crossing continue the tightening of the free controls. Interior
+    ``(x, y)`` is the tangent-matched bend at radius ``cross_s``. Those
+    coordinates stay on that curve. The crossing stays on the +120 degree
+    line so the return path is its reflection.
     """
     _require_design(design)
     p_cross_xy = design.cross_s * MIRROR_HAT
+    flat = np.array(design.interior_xyz, dtype=float, copy=True)
+    flat[:, 2] = design.z_bend
     p0 = np.array([design.bend_x, 0.0, design.z_bend])
     p1 = np.array([design.bend_x + design.handle, 0.0, design.z_bend])
-    p_cross = np.array([p_cross_xy[0], p_cross_xy[1], design.z_cross])
+    p_cross = np.array([p_cross_xy[0], p_cross_xy[1], design.z_bend])
     p_prev = np.array([
         p_cross_xy[0] - design.end_handle * NORMAL_HAT[0],
         p_cross_xy[1] - design.end_handle * NORMAL_HAT[1],
-        design.z_cross,
+        design.z_bend,
     ])
-    return np.vstack([p0, p1, design.interior_xyz, p_prev, p_cross])
+    return np.vstack([p0, p1, flat, p_prev, p_cross])
 
 
 def clamped_spline(ctrl, n_sample=500):
@@ -289,8 +305,9 @@ def make_inbound(design):
 def height_fractions(design):
     """Where every free height sits on the full round trip.
 
-    The stations are the waveform knots, including the start, the crossing,
-    and the end. They do not move when ``(a, b)`` or the gate offsets change.
+    The stations are the interior waveform knots, including the crossing.
+    The knots at 0 and 1 are not included; those stay at 50 um. The stations
+    do not move when ``(a, b)`` or the gate offsets change.
     """
     del design
     fractions = height_control_fractions()
@@ -302,15 +319,17 @@ def height_fractions(design):
 def path_height(design, fraction):
     """Ion height on the full round trip.
 
-    ``fraction`` 0 is the start and 1 is the end. ``height_z`` is the height
-    at every waveform knot, including those two ends and the crossing at 1/2.
-    The interpolant is a cubic Hermite spline through those stations, so the
-    path stays between neighboring heights and inside the 10 um cap.
+    ``fraction`` 0 is the start and 1 is the end. Both are fixed at 50 um.
+    ``height_z`` is the height at each interior waveform knot, including the
+    crossing at 1/2. The interpolant is a cubic Hermite spline, so the path
+    stays between neighboring heights and inside the 10 um cap.
     """
     fraction = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
-    stations = height_fractions(design)
+    free = height_fractions(design)
     controls = np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT)
-    return PchipInterpolator(stations, controls)(fraction)
+    stations = np.concatenate([[0.0], free, [1.0]])
+    values = np.concatenate([[ION_HEIGHT], controls, [ION_HEIGHT]])
+    return PchipInterpolator(stations, values)(fraction)
 
 
 def _round_trip_at(inbound, design, distance_dimless):

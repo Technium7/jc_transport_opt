@@ -18,8 +18,8 @@ from .trajectory import (
     dynamics_grid,
     height_fractions,
     make_inbound,
-    one_sided_time_gates,
     path_geometry,
+    waveform_time_gates,
 )
 
 # Same electrode system as ``control._responses`` / ``build_junction``.
@@ -306,11 +306,11 @@ def _height_profile(design):
 
 
 def _height_control_points(design):
-    """Arc length of every free height on the full round trip.
+    """Arc length of the height stations on the full round trip.
 
     Distances are dimensionless 3D arc length, the same axis as the height
-    curve. Heights are micrometres. The stations are the waveform knots, so
-    the start, the crossing, and the end are free controls.
+    curve. Heights are micrometres. The start and the end are fixed at 50 um.
+    The interior waveform knots, including the crossing, are free.
     """
     from .trajectory import round_trip_arc
 
@@ -319,18 +319,14 @@ def _height_control_points(design):
     def at(fraction):
         return float(np.interp(float(fraction) * parameter[-1], parameter, arc))
 
-    points = []
+    points = [
+        (0.0, ION_HEIGHT, "start"),
+        (1.0, ION_HEIGHT, "end"),
+    ]
     for index, (fraction, z_value) in enumerate(zip(
         height_fractions(design), np.asarray(design.height_z, dtype=float),
     )):
-        if abs(float(fraction)) <= 1e-12:
-            label = "start"
-        elif abs(float(fraction) - 0.5) <= 1e-12:
-            label = "center"
-        elif abs(float(fraction) - 1.0) <= 1e-12:
-            label = "end"
-        else:
-            label = "h{}".format(index)
+        label = "center" if abs(float(fraction) - 0.5) <= 1e-12 else "h{}".format(index)
         points.append((float(fraction), float(z_value), label))
     points.sort(key=lambda item: item[0])
     return {
@@ -405,11 +401,12 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None)
         ax.plot(ref_xyz[:, 0], ref_xyz[:, 1], color="#9a9a9a", ls="--", lw=1.2, zorder=2)
     drawn = _colored_path(ax, xyz[:, :2], speed, 0.0, vmax, lw=2.4)
     fig.colorbar(drawn, ax=ax, fraction=0.025, pad=0.01, label="speed (m/s)")
-    _gate_tau, gate_fraction = one_sided_time_gates(
+    gate_tau, _gate_fraction = waveform_time_gates(
         design.curves, design.n_time_gates, design.gate_offsets,
     )
-    gate_distance = gate_fraction * distance[-1]
-    gate_index = [int(np.argmin(np.abs(distance - item))) for item in gate_distance]
+    tau_axis = np.linspace(0.0, 1.0, len(distance))
+    gate_distance = np.interp(gate_tau, tau_axis, distance)
+    gate_index = [int(np.argmin(np.abs(tau_axis - item))) for item in gate_tau]
     ax.scatter(
         xyz[gate_index, 0], xyz[gate_index, 1], s=34, marker="D",
         facecolors="white", edgecolors="#333333", linewidths=0.9, zorder=7,

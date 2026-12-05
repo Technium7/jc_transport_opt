@@ -4,11 +4,12 @@ Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
-- one height at every waveform knot, including the start, the crossing, and the end
+- one height at each interior waveform knot, including the crossing; the ends stay at 50 um
 - 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
 ``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. The time spline
-is cubic. Height stations are those waveform knots. Each height is free.
+is cubic. Free height stations are the interior waveform knots, including
+the crossing. The knots at 0 and 1 stay at 50 um.
 Gate positions are the nominal normalized times of the eight stored gates;
 the center gate offset stays at mid-path.
 """
@@ -73,7 +74,7 @@ def joint_names():
 
 
 def height_positions():
-    """Round-trip fraction of each free height, including start, crossing, and end."""
+    """Round-trip fraction of each free height. The ends are fixed at 50 um."""
     stations = np.asarray(height_fractions(None), dtype=np.float64)
     if stations.size != N_HEIGHT:
         raise RuntimeError("expected {} height controls".format(N_HEIGHT))

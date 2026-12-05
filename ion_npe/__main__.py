@@ -439,7 +439,7 @@ def main(argv=None):
     collect_joint.add_argument("--seed", type=int, default=200)
     collect_joint.add_argument(
         "--fix-height", action="store_true",
-        help="pin every path-height station at 50 um",
+        help="pin the interior path-height stations at 50 um; the ends already stay there",
     )
     collect_joint.set_defaults(func=_cmd_collect_joint)
 
@@ -541,7 +541,7 @@ def main(argv=None):
     joint.add_argument(
         "--fix-height",
         action="store_true",
-        help="pin every height station, including the crossing, at 50 um",
+        help="pin the interior heights, including the crossing, at 50 um",
     )
     joint.set_defaults(func=_cmd_joint)
 
@@ -773,7 +773,7 @@ def main(argv=None):
     )
     field_cem.add_argument(
         "--fix-height", action="store_true",
-        help="hold every path-height station at 50 um and optimize the junction, bend radius, and waveform",
+        help="hold the interior path-height stations at 50 um and optimize the junction, bend radius, and waveform",
     )
     field_cem.add_argument("--epochs", type=int, default=40)
     field_cem.add_argument("--patience", type=int, default=10)
@@ -781,7 +781,7 @@ def main(argv=None):
     field_cem.add_argument(
         "--fix-height",
         action="store_true",
-        help="pin every height station, including the crossing, at 50 um",
+        help="pin the interior heights, including the crossing, at 50 um",
     )
     field_cem.set_defaults(func=_cmd_field_cem, noise=10.0)
 

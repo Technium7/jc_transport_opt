@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from ion_npe.constants import ION_HEIGHT
 from ion_npe.dataset import design_is_admissible
 from ion_npe.design import DesignSpace, N_INTERIOR, symmetric_gate_offsets
 from ion_npe.trajectory import (
@@ -17,6 +18,7 @@ from ion_npe.trajectory import (
     path_geometry,
     s_of_tau,
     time_gate_samples,
+    waveform_time_gates,
 )
 
 
@@ -66,6 +68,24 @@ class TrajectoryTests(unittest.TestCase):
         distance = s_of_tau(tau, design.curves, design.n_time_gates, gates)
         np.testing.assert_allclose(distance + distance[::-1], 1.0, atol=1e-8)
 
+    def test_an_asymmetric_waveform_shows_every_interior_gate(self):
+        design = DesignSpace().nominal_design()
+        design.gate_offsets = np.array([
+            0.04, -0.02, 0.03, 0.01, 0.0, 0.02, -0.04, 0.015, -0.005,
+        ])
+        tau_gates, shown = waveform_time_gates(
+            design.curves, design.n_time_gates, design.gate_offsets,
+        )
+        self.assertEqual(len(shown), 9)
+        np.testing.assert_allclose(
+            tau_gates, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        )
+        outbound = one_sided_time_gates(
+            design.curves, design.n_time_gates, design.gate_offsets,
+        )[1]
+        self.assertEqual(len(outbound), 5)
+        self.assertNotAlmostEqual(float(shown[5]), float(2.0 * shown[4] - shown[3]))
+
     def test_a_large_gate_shift_is_rejected(self):
         from ion_npe.schedule import schedule_is_admissible
 
@@ -88,24 +108,26 @@ class TrajectoryTests(unittest.TestCase):
     def test_height_follows_every_waveform_knot(self):
         design = DesignSpace().nominal_design()
         design.height_z = np.array([
-            0.9, 0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12, 0.88,
+            0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12,
         ])
         path = path_geometry(design, n=1201)
-        self.assertAlmostEqual(path[0, 2], 0.9, places=5)
-        self.assertAlmostEqual(path[-1, 2], 0.88, places=5)
+        self.assertAlmostEqual(path[0, 2], 1.0, places=5)
+        self.assertAlmostEqual(path[-1, 2], 1.0, places=5)
         self.assertAlmostEqual(path[len(path) // 2, 2], 1.05, places=5)
         self.assertLess(path[:, 2].min(), 0.9)
         self.assertGreater(path[:, 2].max(), 1.1)
         fractions = height_fractions(design)
-        np.testing.assert_allclose(fractions, np.linspace(0.0, 1.0, 11))
+        np.testing.assert_allclose(
+            fractions, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        )
         design.curves = (4.2, 2.1)
         design.gate_offsets = np.array([
             0.02, -0.01, 0.015, -0.005, 0.0, 0.005, -0.015, 0.01, -0.02,
         ])
         np.testing.assert_allclose(height_fractions(design), fractions)
-        self.assertAlmostEqual(float(path_height(design, 0.0)), 0.9, places=6)
+        self.assertAlmostEqual(float(path_height(design, 0.0)), 1.0, places=6)
         self.assertAlmostEqual(float(path_height(design, 0.5)), 1.05, places=6)
-        self.assertAlmostEqual(float(path_height(design, 1.0)), 0.88, places=6)
+        self.assertAlmostEqual(float(path_height(design, 1.0)), 1.0, places=6)
         self.assertAlmostEqual(float(path_height(design, 0.2)), 1.1, places=6)
         self.assertAlmostEqual(float(path_height(design, 0.8)), 0.95, places=6)
         self.assertGreater(
@@ -118,18 +140,18 @@ class TrajectoryTests(unittest.TestCase):
         from ion_npe.trajectory import round_trip_arc
 
         design = DesignSpace().nominal_design()
-        design.height_z = 0.88 + 0.02 * np.arange(11)
+        design.height_z = 0.88 + 0.02 * np.arange(9)
         distance, height, labels = _height_control_points(design)["height"]
         parameter, arc = round_trip_arc(design)
         crossing = float(np.interp(0.5 * parameter[-1], parameter, arc))
         self.assertAlmostEqual(float(distance[labels.index("center")]), crossing, places=6)
-        self.assertAlmostEqual(float(height[labels.index("center")]), 49.0, places=6)
+        self.assertAlmostEqual(float(height[labels.index("center")]), 48.0, places=6)
         self.assertAlmostEqual(float(distance[labels.index("start")]), 0.0, places=6)
-        self.assertAlmostEqual(float(height[labels.index("start")]), 44.0, places=6)
+        self.assertAlmostEqual(float(height[labels.index("start")]), 50.0, places=6)
         self.assertAlmostEqual(float(distance[labels.index("end")]), float(arc[-1]), places=6)
-        self.assertAlmostEqual(float(height[labels.index("end")]), 54.0, places=6)
+        self.assertAlmostEqual(float(height[labels.index("end")]), 50.0, places=6)
         self.assertAlmostEqual(
-            float(distance[labels.index("h1")]),
+            float(distance[labels.index("h0")]),
             float(np.interp(0.1 * parameter[-1], parameter, arc)),
             places=6,
         )
@@ -143,11 +165,25 @@ class TrajectoryTests(unittest.TestCase):
             -0.07269218, 0.08740643, 0.07770415, 0.04510903, 0.0,
             -0.04510903, -0.07770415, -0.08740643, 0.07269218,
         ])
-        np.testing.assert_allclose(height_fractions(design), np.linspace(0.0, 1.0, 11))
+        np.testing.assert_allclose(
+            height_fractions(design), [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        )
         self.assertTrue(height_within_cap(design))
         self.assertFalse(schedule_is_admissible(
             design.gate_offsets, design.curves, design.n_time_gates,
         ))
+
+    def test_height_does_not_move_the_waveform_centerline(self):
+        design = DesignSpace().nominal_design()
+        base = path_geometry(design, n=601)
+        design.height_z = np.array([
+            0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12,
+        ])
+        moved = path_geometry(design, n=601)
+        np.testing.assert_allclose(moved[:, :2], base[:, :2], atol=1e-8)
+        np.testing.assert_allclose(control_polygon(design)[:, 2], ION_HEIGHT, atol=1e-8)
+        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), design.z_cross, places=5)
+        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), 1.05, places=5)
 
     def test_radius_fixes_bend_xy(self):
         design = DesignSpace().nominal_design()
@@ -176,7 +212,7 @@ class TrajectoryTests(unittest.TestCase):
         design = DesignSpace().nominal_design()
         self.assertTrue(height_within_cap(design))
         design.interior_z = np.full(N_INTERIOR, 1.8)
-        design.height_z = np.full(11, 1.8)
+        design.height_z = np.full(9, 1.8)
         self.assertFalse(height_within_cap(design))
 
 
