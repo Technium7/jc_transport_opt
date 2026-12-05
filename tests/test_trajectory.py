@@ -4,6 +4,7 @@ import unittest
 
 import numpy as np
 
+from ion_npe.constants import ION_HEIGHT
 from ion_npe.dataset import design_is_admissible
 from ion_npe.design import DesignSpace, N_INTERIOR, symmetric_gate_offsets
 from ion_npe.trajectory import (
@@ -17,6 +18,7 @@ from ion_npe.trajectory import (
     path_geometry,
     s_of_tau,
     time_gate_samples,
+    waveform_time_gates,
 )
 
 
@@ -65,6 +67,24 @@ class TrajectoryTests(unittest.TestCase):
         tau = np.linspace(0.0, 1.0, 241)
         distance = s_of_tau(tau, design.curves, design.n_time_gates, gates)
         np.testing.assert_allclose(distance + distance[::-1], 1.0, atol=1e-8)
+
+    def test_an_asymmetric_waveform_shows_every_interior_gate(self):
+        design = DesignSpace().nominal_design()
+        design.gate_offsets = np.array([
+            0.04, -0.02, 0.03, 0.01, 0.0, 0.02, -0.04, 0.015, -0.005,
+        ])
+        tau_gates, shown = waveform_time_gates(
+            design.curves, design.n_time_gates, design.gate_offsets,
+        )
+        self.assertEqual(len(shown), 9)
+        np.testing.assert_allclose(
+            tau_gates, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        )
+        outbound = one_sided_time_gates(
+            design.curves, design.n_time_gates, design.gate_offsets,
+        )[1]
+        self.assertEqual(len(outbound), 5)
+        self.assertNotAlmostEqual(float(shown[5]), float(2.0 * shown[4] - shown[3]))
 
     def test_a_large_gate_shift_is_rejected(self):
         from ion_npe.schedule import schedule_is_admissible
@@ -152,6 +172,18 @@ class TrajectoryTests(unittest.TestCase):
         self.assertFalse(schedule_is_admissible(
             design.gate_offsets, design.curves, design.n_time_gates,
         ))
+
+    def test_height_does_not_move_the_waveform_centerline(self):
+        design = DesignSpace().nominal_design()
+        base = path_geometry(design, n=601)
+        design.height_z = np.array([
+            0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12,
+        ])
+        moved = path_geometry(design, n=601)
+        np.testing.assert_allclose(moved[:, :2], base[:, :2], atol=1e-8)
+        np.testing.assert_allclose(control_polygon(design)[:, 2], ION_HEIGHT, atol=1e-8)
+        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), design.z_cross, places=5)
+        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), 1.05, places=5)
 
     def test_radius_fixes_bend_xy(self):
         design = DesignSpace().nominal_design()
