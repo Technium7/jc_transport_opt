@@ -3,9 +3,9 @@
 The training sample is a Gaussian. Its mean is the center of each legal range
 and each coordinate's variance is that of a uniform draw over that range.
 Cross-entropy rounds then simulate the designs the network ranks as coldest.
-Each height station stays within 10 um of 50 um, including the start, the
-crossing, and the end. The free trajectory coordinates are the bend radius
-and one height at every waveform knot.
+Each free height stays within 10 um of 50 um. The knots at the start and the
+end stay at 50 um. The crossing is free. The free trajectory coordinates are
+the bend radius and one height at each interior waveform knot.
 ``(a, b)`` stays at ``(3, 1.5)``.
 The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
@@ -158,7 +158,7 @@ def _simulate_row(space, row, simulate_kwargs):
 
 
 def height_pin_columns(space=None):
-    """Joint-vector indices of every free height, including the crossing."""
+    """Joint-vector indices of the free interior heights, including the crossing."""
     space = space if space is not None else DesignSpace()
     names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
     return np.array(
@@ -942,9 +942,10 @@ def optimize_joint(
     design, both of which move the junction, the path, and the gates, and
     integrates the designs the network ranks lowest in each cloud. Each active
     round screens a fresh space-filling pool and integrates the low-heating,
-    high-uncertainty designs. ``fix_height`` pins every height station at
-    50 um, the same pin as ``--fix-height``. The default leaves those
-    controls free, including the start, the crossing, and the end.
+    high-uncertainty designs. ``fix_height`` pins every free height at 50 um,
+    the same pin as ``--fix-height``. The default leaves the interior knots
+    free, including the crossing. The start and the end stay at 50 um either
+    way.
     """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)

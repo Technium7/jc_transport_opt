@@ -1,15 +1,14 @@
 """Junction and trajectory design vector.
 
 The search coordinates are the eight symmetric Y-junction controls, the bend
-radius ``cross_s``, and one height at every waveform knot, including the
-start, the crossing, and the end. The time profile stays at ``(a, b) =
-(3, 1.5)`` and the time spline is cubic. ``cross_s`` fixes the bend
-``(x, y)``. Those coordinates are not separate search parameters. Each height
-moves, the same way a waveform gate is a station of the path. Waveform gates
-on the return half are free (the center gate offset stays at 0); a four-gate
-vector is still expanded by mirroring. ``cross_s`` stays within 15 um of the
-RF center. Each height stays within 10 um of 50 um. The arm ``(x, y)`` stays
-on the developed path.
+radius ``cross_s``, and one height at every interior waveform knot, including
+the crossing. The time profile stays at ``(a, b) = (3, 1.5)`` and the time
+spline is cubic. ``cross_s`` fixes the bend ``(x, y)``. Those coordinates are
+not separate search parameters. The height knots at the start and the end
+stay at 50 um. Waveform gates on the return half are free (the center gate
+offset stays at 0); a four-gate vector is still expanded by mirroring.
+``cross_s`` stays within 15 um of the RF center. Each free height stays
+within 10 um of 50 um. The arm ``(x, y)`` stays on the developed path.
 """
 
 from dataclasses import dataclass, field
@@ -91,9 +90,9 @@ N_RETURN_GATES = 4
 N_FREE_GATES = N_OUTBOUND_GATES + N_RETURN_GATES
 N_SPLINE_GATES = N_OUTBOUND_GATES + 1 + N_RETURN_GATES
 N_TIME_GATES = N_SPLINE_GATES + 1
-# One free height at every waveform knot, including the start, the crossing,
-# and the end. None of those stations is held at 50 um.
-N_HEIGHT = N_TIME_GATES + 1
+# One free height at each interior waveform knot, including the crossing.
+# The knots at path fractions 0 and 1 stay at 50 um.
+N_HEIGHT = N_TIME_GATES - 1
 
 
 def stored_gate_offsets(offsets):
@@ -145,11 +144,12 @@ def free_gate_offsets(offsets):
 def height_control_fractions():
     """Round-trip fractions of every free height.
 
-    These are the waveform knots: ``N_TIME_GATES + 1`` equal steps from the
-    start to the end. The start, the crossing, and the end are stations, so
-    each of them is a free height. Nothing on this list is held at 50 um.
+    The waveform knots are ``N_TIME_GATES + 1`` equal steps from the start to
+    the end. The knots at 0 and 1 stay at 50 um. These fractions are the
+    interior knots, including the crossing at 1/2.
     """
-    return np.linspace(0.0, 1.0, N_TIME_GATES + 1)
+    knots = np.linspace(0.0, 1.0, N_TIME_GATES + 1)
+    return knots[1:-1].astype(float, copy=False)
 
 
 def bend_centerline(bend_x, handle, end_handle, cross_s, n=4000):
@@ -256,10 +256,10 @@ class TransportDesign:
 
     ``cross_s`` is the bend radius. It fixes the control ``(x, y)``. Those
     coordinates are not separate search parameters. ``height_z`` is one height
-    at every waveform knot, including the start, the crossing, and the end.
-    The return half does not copy the outbound heights. The bend and arm
-    ``(x, y)`` stay on the developed geometry. Every height stays within 10 um
-    of 50 um.
+    at every interior waveform knot, including the crossing. The start and the
+    end stay at 50 um. The return half does not copy the outbound heights.
+    The bend and arm ``(x, y)`` stay on the developed geometry. Every free
+    height stays within 10 um of 50 um.
     """
 
     junction: np.ndarray

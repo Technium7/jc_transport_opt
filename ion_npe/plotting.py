@@ -306,11 +306,11 @@ def _height_profile(design):
 
 
 def _height_control_points(design):
-    """Arc length of every free height on the full round trip.
+    """Arc length of the height stations on the full round trip.
 
     Distances are dimensionless 3D arc length, the same axis as the height
-    curve. Heights are micrometres. The stations are the waveform knots, so
-    the start, the crossing, and the end are free controls.
+    curve. Heights are micrometres. The start and the end are fixed at 50 um.
+    The interior waveform knots, including the crossing, are free.
     """
     from .trajectory import round_trip_arc
 
@@ -319,18 +319,14 @@ def _height_control_points(design):
     def at(fraction):
         return float(np.interp(float(fraction) * parameter[-1], parameter, arc))
 
-    points = []
+    points = [
+        (0.0, ION_HEIGHT, "start"),
+        (1.0, ION_HEIGHT, "end"),
+    ]
     for index, (fraction, z_value) in enumerate(zip(
         height_fractions(design), np.asarray(design.height_z, dtype=float),
     )):
-        if abs(float(fraction)) <= 1e-12:
-            label = "start"
-        elif abs(float(fraction) - 0.5) <= 1e-12:
-            label = "center"
-        elif abs(float(fraction) - 1.0) <= 1e-12:
-            label = "end"
-        else:
-            label = "h{}".format(index)
+        label = "center" if abs(float(fraction) - 0.5) <= 1e-12 else "h{}".format(index)
         points.append((float(fraction), float(z_value), label))
     points.sort(key=lambda item: item[0])
     return {
