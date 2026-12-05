@@ -1,17 +1,16 @@
-"""Tokens and bounds for the current 25-parameter joint design.
+"""Tokens and bounds for the joint design.
 
 Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
-- 8 height controls ``h0_z`` ... ``h7_z``
+- one height at every waveform knot, including the start, the crossing, and the end
 - 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
 ``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. The time spline
-is cubic. Height stations are the same path fractions as the eight stored
-waveform gates. The start, the crossing, and the end stay at 50 um. Gate
-positions are the nominal normalized times of those eight gates; the center
-gate stays at mid-path.
+is cubic. Height stations are those waveform knots. Each height is free.
+Gate positions are the nominal normalized times of the eight stored gates;
+the center gate offset stays at mid-path.
 """
 
 from __future__ import annotations
@@ -53,7 +52,7 @@ class TokenSpec:
 
 
 def legal_bounds():
-    """Physical box of one joint vector, shape ``(25,)`` each."""
+    """Physical box of one joint vector."""
     space = DesignSpace()
     lower = np.concatenate([space.lower, np.full(N_FREE_GATES, -GATE_LIMIT)])
     upper = np.concatenate([space.upper, np.full(N_FREE_GATES, GATE_LIMIT)])
@@ -74,7 +73,7 @@ def joint_names():
 
 
 def height_positions():
-    """Round-trip fraction of each free height. Start, crossing, and end are fixed."""
+    """Round-trip fraction of each free height, including start, crossing, and end."""
     stations = np.asarray(height_fractions(None), dtype=np.float64)
     if stations.size != N_HEIGHT:
         raise RuntimeError("expected {} height controls".format(N_HEIGHT))

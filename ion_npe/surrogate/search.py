@@ -1058,7 +1058,7 @@ def _partial_totals(quanta):
 
 
 def _height_columns(space):
-    """Columns of the eight path-height controls in a joint design vector."""
+    """Columns of every free height in a joint design vector."""
     columns = [index for index, name in enumerate(space.names) if name.endswith("_z")]
     if len(columns) != N_HEIGHT:
         raise RuntimeError("expected {} height controls, found {}".format(N_HEIGHT, len(columns)))

@@ -1,16 +1,16 @@
 """Three-dimensional transport path and the time law that moves along it.
 
-The ion starts at ``(x_start, 0, 50 um)`` and ends at the reflection of that
-point, also at 50 um. Eight height controls sit on the full round trip at the
-same path fractions as the eight stored waveform gates. The start, the
-crossing, and the end stay at 50 um. The return does not copy the outbound
-heights. The arm ``(x, y)`` stays on the developed path. The bend radius
-``cross_s`` fixes the bend ``(x, y)``. ``z`` is a cubic spline through those
-stations. It is not solved from a height model.
+The ion starts at ``(x_start, 0)`` and ends at the reflection of that point.
+One height sits on every waveform knot, including the start, the crossing,
+and the end. Each of those heights is free. The return does not copy the
+outbound heights. The arm ``(x, y)`` stays on the developed path. The bend
+radius ``cross_s`` fixes the bend ``(x, y)``. ``z`` is a cubic Hermite
+spline through those stations, so it stays between them. It is not solved
+from a height model. The time law is still the original cubic spline.
 """
 
 import numpy as np
-from scipy.interpolate import BSpline, CubicSpline
+from scipy.interpolate import BSpline, CubicSpline, PchipInterpolator
 
 from .constants import HEIGHT_CAP_M, ION_HEIGHT, L_SCALE
 from .design import N_HEIGHT, TransportDesign, height_control_fractions
@@ -287,12 +287,10 @@ def make_inbound(design):
 
 
 def height_fractions(design):
-    """Where the eight height controls sit on the full round trip.
+    """Where every free height sits on the full round trip.
 
-    The stations match the eight stored waveform gates: equal steps of the
-    path, four before mid-path and four after. They do not move when ``(a, b)``
-    or the gate offsets change. The start, the crossing, and the end are not
-    included; those three stay at 50 um.
+    The stations are the waveform knots, including the start, the crossing,
+    and the end. They do not move when ``(a, b)`` or the gate offsets change.
     """
     del design
     fractions = height_control_fractions()
@@ -304,18 +302,15 @@ def height_fractions(design):
 def path_height(design, fraction):
     """Ion height on the full round trip.
 
-    ``fraction`` 0 is the start and 1 is the end. Both, and the crossing at
-    1/2, are fixed at 50 um. The eight entries of ``height_z`` sit at the
-    waveform-gate fractions. The interpolant is cubic.
+    ``fraction`` 0 is the start and 1 is the end. ``height_z`` is the height
+    at every waveform knot, including those two ends and the crossing at 1/2.
+    The interpolant is a cubic Hermite spline through those stations, so the
+    path stays between neighboring heights and inside the 10 um cap.
     """
     fraction = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
-    free = height_fractions(design)
+    stations = height_fractions(design)
     controls = np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT)
-    stations = np.concatenate([[0.0], free[:4], [0.5], free[4:], [1.0]])
-    values = np.concatenate([
-        [ION_HEIGHT], controls[:4], [ION_HEIGHT], controls[4:], [ION_HEIGHT],
-    ])
-    return CubicSpline(stations, values, bc_type="natural")(fraction)
+    return PchipInterpolator(stations, controls)(fraction)
 
 
 def _round_trip_at(inbound, design, distance_dimless):
@@ -355,7 +350,7 @@ def round_trip_arc(design, n=1201):
 
 
 def height_within_cap(design, n=241):
-    """The ion stays within 15 um of the 50 um height along the whole path."""
+    """The ion stays within 10 um of the 50 um height along the whole path."""
     path = path_geometry(design, n=int(n))
     deviation_m = float(np.max(np.abs(path[:, 2] - ION_HEIGHT))) * L_SCALE
     return deviation_m <= HEIGHT_CAP_M + 1e-9

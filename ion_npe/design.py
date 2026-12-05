@@ -1,16 +1,15 @@
 """Junction and trajectory design vector.
 
 The search coordinates are the eight symmetric Y-junction controls, the bend
-radius ``cross_s``, and eight height controls along the full round trip.
-The time profile stays at ``(a, b) = (3, 1.5)`` and the time spline is cubic.
-``cross_s`` fixes the bend ``(x, y)``. Those coordinates are not separate
-search parameters. The eight height controls sit at the same path fractions
-as the eight stored waveform gates. The start, the crossing, and the end stay
-at 50 um, the same way the waveform fixes its ends and its center gate.
-Waveform gates on the return half are free (the center gate stays at 0); a
-four-gate vector is still expanded by mirroring. ``cross_s`` and each height
-control stay within 15 um of the RF center. The arm ``(x, y)`` stays on the
-developed path.
+radius ``cross_s``, and one height at every waveform knot, including the
+start, the crossing, and the end. The time profile stays at ``(a, b) =
+(3, 1.5)`` and the time spline is cubic. ``cross_s`` fixes the bend
+``(x, y)``. Those coordinates are not separate search parameters. Each height
+moves, the same way a waveform gate is a station of the path. Waveform gates
+on the return half are free (the center gate offset stays at 0); a four-gate
+vector is still expanded by mirroring. ``cross_s`` stays within 15 um of the
+RF center. Each height stays within 10 um of 50 um. The arm ``(x, y)`` stays
+on the developed path.
 """
 
 from dataclasses import dataclass, field
@@ -45,10 +44,6 @@ _DEVELOPED_STATIONS = np.array([
     [-0.1459, 0.0429],
 ], dtype=float)
 N_INTERIOR = len(_DEVELOPED_STATIONS)
-# Eight free heights on the full round trip, at the same fractions as the
-# eight stored waveform gates. The start, the crossing, and the end stay at
-# 50 um and are not among these controls.
-N_HEIGHT = 8
 # Arc stations of the seven bend controls are taken from the developed curve.
 # The nominal design uses a tighter bend, 2 um from the origin.
 _DEVELOPED_S = 0.1
@@ -96,6 +91,9 @@ N_RETURN_GATES = 4
 N_FREE_GATES = N_OUTBOUND_GATES + N_RETURN_GATES
 N_SPLINE_GATES = N_OUTBOUND_GATES + 1 + N_RETURN_GATES
 N_TIME_GATES = N_SPLINE_GATES + 1
+# One free height at every waveform knot, including the start, the crossing,
+# and the end. None of those stations is held at 50 um.
+N_HEIGHT = N_TIME_GATES + 1
 
 
 def stored_gate_offsets(offsets):
@@ -145,18 +143,13 @@ def free_gate_offsets(offsets):
 
 
 def height_control_fractions():
-    """Round-trip fractions of the eight free height controls.
+    """Round-trip fractions of every free height.
 
-    The waveform knots are ``N_TIME_GATES + 1`` equal steps from the start to
-    the end. The ends and the center knot are fixed. These eight fractions are
-    the remaining knots, four before mid-path and four after, in path order.
+    These are the waveform knots: ``N_TIME_GATES + 1`` equal steps from the
+    start to the end. The start, the crossing, and the end are stations, so
+    each of them is a free height. Nothing on this list is held at 50 um.
     """
-    knots = np.linspace(0.0, 1.0, N_TIME_GATES + 1)
-    interior = knots[1:-1]
-    return np.concatenate([
-        interior[:N_OUTBOUND_GATES],
-        interior[N_OUTBOUND_GATES + 1:],
-    ]).astype(float, copy=False)
+    return np.linspace(0.0, 1.0, N_TIME_GATES + 1)
 
 
 def bend_centerline(bend_x, handle, end_handle, cross_s, n=4000):
@@ -262,11 +255,10 @@ class TransportDesign:
     """One Y junction and one round-trip trajectory through it.
 
     ``cross_s`` is the bend radius. It fixes the control ``(x, y)``. Those
-    coordinates are not separate search parameters. ``height_z`` is eight
-    heights on the full round trip, at the same fractions as the eight stored
-    waveform gates. The start, the crossing, and the end stay at 50 um. The
-    return half does not copy the outbound heights. The bend and arm ``(x, y)``
-    stay on the developed geometry. Every height control stays within 15 um
+    coordinates are not separate search parameters. ``height_z`` is one height
+    at every waveform knot, including the start, the crossing, and the end.
+    The return half does not copy the outbound heights. The bend and arm
+    ``(x, y)`` stay on the developed geometry. Every height stays within 10 um
     of 50 um.
     """
 
@@ -316,7 +308,9 @@ class TransportDesign:
             raise ValueError("height_z must have length {}".format(N_HEIGHT))
         self.z_arm = float(ION_HEIGHT)
         self.z_bend = float(ION_HEIGHT)
-        self.z_cross = float(ION_HEIGHT)
+        stations = height_control_fractions()
+        crossing = int(np.argmin(np.abs(stations - 0.5)))
+        self.z_cross = float(self.height_z[crossing])
         self.arm_handle = float(self.arm_handle)
         if self.arm_handle <= 0.0:
             raise ValueError("arm_handle must be positive")
@@ -362,6 +356,10 @@ class TransportDesign:
         if name == "height_z":
             value = np.asarray(value, dtype=float).reshape(-1).copy()
         object.__setattr__(self, name, value)
+        if name == "height_z" and value.size == N_HEIGHT:
+            stations = height_control_fractions()
+            crossing = int(np.argmin(np.abs(stations - 0.5)))
+            object.__setattr__(self, "z_cross", float(value[crossing]))
         if name in ("cross_s", "interior_z", "bend_x", "handle", "end_handle"):
             if hasattr(self, "cross_s") and hasattr(self, "interior_z"):
                 try:
@@ -380,7 +378,7 @@ class TransportDesign:
 
 
 def within_transport_caps(design):
-    """Bend radius ``cross_s`` and control heights stay within 15 um of the RF center."""
+    """Bend radius stays within 15 um. Each height stays within 10 um of 50 um."""
     if design.cross_s * L_SCALE > CROSS_CAP_M + 1e-12:
         return False
     heights = np.concatenate([
@@ -477,8 +475,8 @@ class DesignSpace:
 
         ``fraction`` 1 uses the full bounds. Smaller values stay closer to
         the developed junction and are more likely to confine. ``cap_fraction``
-        overrides that shrink for the bend radius and the control heights,
-        whose full bounds are the 15 um RF-center caps.
+        overrides that shrink for the bend radius and the control heights.
+        The radius bound is 15 um. Each height bound is 10 um from 50 um.
         """
         lo, hi = self._bounds(fraction, cap_fraction)
         unit = rng.random((int(n), self.dim))

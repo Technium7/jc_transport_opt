@@ -141,7 +141,9 @@ class JointSearchTests(unittest.TestCase):
         space = DesignSpace()
         lower, upper = _bounds(space)
         pinned = height_pin_columns(space)
-        self.assertEqual(list(pinned), [9, 10, 11, 12, 13, 14, 15, 16])
+        from ion_npe.design import N_HEIGHT
+        self.assertEqual(list(pinned), list(range(9, 9 + N_HEIGHT)))
+        self.assertEqual(len(pinned), 11)
         mean = _range_mean(lower, upper)
         mean[pinned] = ION_HEIGHT + 0.1
         std = _std(space, lower, upper, 0.03)

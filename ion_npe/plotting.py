@@ -306,11 +306,11 @@ def _height_profile(design):
 
 
 def _height_control_points(design):
-    """Arc length of the eight height controls on the full round trip.
+    """Arc length of every free height on the full round trip.
 
     Distances are dimensionless 3D arc length, the same axis as the height
-    curve. Heights are micrometres. The start, the crossing, and the end are
-    fixed at 50 um. The eight controls use the waveform-gate fractions.
+    curve. Heights are micrometres. The stations are the waveform knots, so
+    the start, the crossing, and the end are free controls.
     """
     from .trajectory import round_trip_arc
 
@@ -319,15 +319,19 @@ def _height_control_points(design):
     def at(fraction):
         return float(np.interp(float(fraction) * parameter[-1], parameter, arc))
 
-    points = [
-        (0.0, ION_HEIGHT, "start"),
-        (0.5, ION_HEIGHT, "center"),
-        (1.0, ION_HEIGHT, "end"),
-    ]
+    points = []
     for index, (fraction, z_value) in enumerate(zip(
         height_fractions(design), np.asarray(design.height_z, dtype=float),
     )):
-        points.append((float(fraction), float(z_value), "h{}".format(index)))
+        if abs(float(fraction)) <= 1e-12:
+            label = "start"
+        elif abs(float(fraction) - 0.5) <= 1e-12:
+            label = "center"
+        elif abs(float(fraction) - 1.0) <= 1e-12:
+            label = "end"
+        else:
+            label = "h{}".format(index)
+        points.append((float(fraction), float(z_value), label))
     points.sort(key=lambda item: item[0])
     return {
         "height": (
@@ -355,7 +359,7 @@ def _draw_height_controls(ax, design, scale):
             zorder=5, label="start and end",
         )
     for station, z_um, text in zip(distance, height, labels):
-        if not text or text in ("start", "end"):
+        if not text:
             continue
         ax.annotate(
             text, (station * scale, z_um),

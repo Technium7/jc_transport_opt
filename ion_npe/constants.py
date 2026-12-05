@@ -30,13 +30,14 @@ MASS = 40 * ct.atomic_mass
 CHARGE = ct.elementary_charge
 HBAR = ct.hbar
 
-# Default ion height. Locked on the straight arms and at the crossing.
+# Default ion height. Nominal designs sit here; every height station can move.
 ION_HEIGHT = ION_HEIGHT_M / L_SCALE
 
-# Collection and optimization stay inside these limits. Bend controls may leave
-# the RF null by at most 15 um in radius and in height, and the crossing lies
-# at most 15 um from the origin along the +120 degree line.
-HEIGHT_CAP_M = 15e-6
+# Collection and optimization stay inside these limits. Each height station
+# stays within 10 um of 50 um. The bend radius stays within 15 um of the RF
+# null, and the crossing lies at most 15 um from the origin along the +120
+# degree line.
+HEIGHT_CAP_M = 10e-6
 RADIUS_CAP_M = 15e-6
 CROSS_CAP_M = 15e-6
 
