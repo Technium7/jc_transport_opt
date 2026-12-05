@@ -12,6 +12,7 @@ from ion_npe.trajectory import (
     end_point,
     height_fractions,
     height_within_cap,
+    path_height,
     one_sided_time_gates,
     path_geometry,
     s_of_tau,
@@ -20,6 +21,12 @@ from ion_npe.trajectory import (
 
 
 class TrajectoryTests(unittest.TestCase):
+    def test_time_spline_is_cubic(self):
+        from ion_npe.trajectory import _spline_basis, _spline_dbasis
+
+        self.assertEqual(_spline_basis(0.4).size, 4)
+        self.assertEqual(_spline_dbasis(0.4).size, 4)
+
     def test_time_law_starts_and_ends_at_rest(self):
         tau = np.linspace(0.0, 1.0, 40)
         distance = s_of_tau(tau, (3.0, 1.5), n_gates=8)
@@ -78,34 +85,55 @@ class TrajectoryTests(unittest.TestCase):
         np.testing.assert_allclose(mid[:2], design.cross_s * MIRROR_HAT, atol=0.03)
         np.testing.assert_allclose(mid[2], design.z_cross, atol=1e-6)
 
-    def test_height_follows_the_seven_controls_and_is_symmetric(self):
+    def test_height_follows_the_eight_waveform_gate_stations(self):
         design = DesignSpace().nominal_design()
-        design.height_z = np.full(7, 0.85)
-        path = path_geometry(design, n=601)
+        design.height_z = np.array([0.85, 1.1, 0.9, 1.15, 0.8, 1.05, 0.95, 1.2])
+        path = path_geometry(design, n=1201)
         self.assertAlmostEqual(path[0, 2], 1.0, places=6)
         self.assertAlmostEqual(path[-1, 2], 1.0, places=6)
-        self.assertAlmostEqual(path[len(path) // 2, 2], 0.85, places=5)
-        self.assertLess(path[:, 2].min(), 0.95)
-        np.testing.assert_allclose(path[:, 2], path[::-1, 2], atol=1e-8)
+        self.assertAlmostEqual(path[len(path) // 2, 2], 1.0, places=5)
+        self.assertLess(path[:, 2].min(), 0.9)
+        self.assertGreater(path[:, 2].max(), 1.1)
         fractions = height_fractions(design)
-        np.testing.assert_allclose(fractions, np.linspace(0.0, 1.0, 8))
+        np.testing.assert_allclose(
+            fractions, [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9],
+        )
+        from ion_npe.surrogate.layout import gate_positions
+        np.testing.assert_allclose(fractions, gate_positions())
         design.curves = (4.2, 2.1)
         design.gate_offsets = np.array([
             0.02, -0.01, 0.015, -0.005, 0.0, 0.005, -0.015, 0.01, -0.02,
         ])
         np.testing.assert_allclose(height_fractions(design), fractions)
+        self.assertAlmostEqual(float(path_height(design, 0.2)), 1.1, places=6)
+        self.assertAlmostEqual(float(path_height(design, 0.8)), 0.95, places=6)
+        self.assertGreater(
+            abs(float(path_height(design, 0.2)) - float(path_height(design, 0.8))),
+            0.02,
+        )
 
-    def test_last_height_control_is_the_crossing(self):
+    def test_height_controls_share_the_waveform_gate_stations(self):
         from ion_npe.plotting import _height_control_points
         from ion_npe.trajectory import round_trip_arc
 
         design = DesignSpace().nominal_design()
-        design.height_z = np.array([1.1, 0.9, 1.15, 0.85, 1.05, 0.95, 1.2])
-        distance, _height, labels = _height_control_points(design)["height"]
+        design.height_z = np.array([1.1, 0.9, 1.15, 0.85, 0.8, 1.05, 0.95, 1.2])
+        distance, height, labels = _height_control_points(design)["height"]
         parameter, arc = round_trip_arc(design)
         crossing = float(np.interp(0.5 * parameter[-1], parameter, arc))
-        self.assertAlmostEqual(float(distance[labels.index("h6")]), crossing, places=6)
+        self.assertAlmostEqual(float(distance[labels.index("center")]), crossing, places=6)
+        self.assertAlmostEqual(float(height[labels.index("center")]), 50.0, places=6)
         self.assertAlmostEqual(float(distance[labels.index("end")]), float(arc[-1]), places=6)
+        self.assertAlmostEqual(
+            float(distance[labels.index("h0")]),
+            float(np.interp(0.1 * parameter[-1], parameter, arc)),
+            places=6,
+        )
+        self.assertAlmostEqual(
+            float(distance[labels.index("h4")]),
+            float(np.interp(0.6 * parameter[-1], parameter, arc)),
+            places=6,
+        )
 
     def test_a_folded_waveform_does_not_move_the_height_stations(self):
         from ion_npe.schedule import schedule_is_admissible
@@ -116,7 +144,9 @@ class TrajectoryTests(unittest.TestCase):
             -0.07269218, 0.08740643, 0.07770415, 0.04510903, 0.0,
             -0.04510903, -0.07770415, -0.08740643, 0.07269218,
         ])
-        np.testing.assert_allclose(height_fractions(design), np.linspace(0.0, 1.0, 8))
+        np.testing.assert_allclose(
+            height_fractions(design), [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9],
+        )
         self.assertTrue(height_within_cap(design))
         self.assertFalse(schedule_is_admissible(
             design.gate_offsets, design.curves, design.n_time_gates,
@@ -149,7 +179,7 @@ class TrajectoryTests(unittest.TestCase):
         design = DesignSpace().nominal_design()
         self.assertTrue(height_within_cap(design))
         design.interior_z = np.full(N_INTERIOR, 1.8)
-        design.height_z = np.full(7, 1.8)
+        design.height_z = np.full(8, 1.8)
         self.assertFalse(height_within_cap(design))
 
 

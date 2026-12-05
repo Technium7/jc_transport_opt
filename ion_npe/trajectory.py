@@ -1,19 +1,19 @@
 """Three-dimensional transport path and the time law that moves along it.
 
 The ion starts at ``(x_start, 0, 50 um)`` and ends at the reflection of that
-point, also at 50 um. Seven height controls run from just after the start to
-the crossing, equally spaced in arc length and independent of the waveform.
-The last one is the crossing. The return copies those heights in reverse. The arm ``(x, y)``
-stays on the developed path. The bend radius ``cross_s`` fixes the bend
-``(x, y)``. ``z`` is taken from the height controls. It is not solved from a
-height model.
+point, also at 50 um. Eight height controls sit on the full round trip at the
+same path fractions as the eight stored waveform gates. The start, the
+crossing, and the end stay at 50 um. The return does not copy the outbound
+heights. The arm ``(x, y)`` stays on the developed path. The bend radius
+``cross_s`` fixes the bend ``(x, y)``. ``z`` is a cubic spline through those
+stations. It is not solved from a height model.
 """
 
 import numpy as np
 from scipy.interpolate import BSpline, CubicSpline
 
 from .constants import HEIGHT_CAP_M, ION_HEIGHT, L_SCALE
-from .design import N_HEIGHT, TransportDesign
+from .design import N_HEIGHT, TransportDesign, height_control_fractions
 
 
 def generate_knot_vector(num_ctrlpts, degree=3):
@@ -287,28 +287,33 @@ def make_inbound(design):
 
 
 def height_fractions(design):
-    """Where the seven height controls sit between the start and the crossing.
+    """Where the eight height controls sit on the full round trip.
 
-    The stations are equal steps of inbound arc length. They do not follow the
-    transport waveform, so a change in ``(a, b)`` or the time gates does not
-    move them. The first fraction is the start and the last is the crossing.
+    The stations match the eight stored waveform gates: equal steps of the
+    path, four before mid-path and four after. They do not move when ``(a, b)``
+    or the gate offsets change. The start, the crossing, and the end are not
+    included; those three stay at 50 um.
     """
     del design
-    return np.linspace(0.0, 1.0, N_HEIGHT + 1)
+    fractions = height_control_fractions()
+    if fractions.size != N_HEIGHT:
+        raise RuntimeError("expected {} height controls".format(N_HEIGHT))
+    return fractions
 
 
-def inbound_height(design, fraction):
-    """Ion height on the way to the crossing.
+def path_height(design, fraction):
+    """Ion height on the full round trip.
 
-    ``fraction`` 0 is the start and is fixed at 50 um. The seven entries of
-    ``height_z`` sit at equal steps of inbound arc length, and the last one is
-    the crossing. The return trip uses the same function on the way back.
+    ``fraction`` 0 is the start and 1 is the end. Both, and the crossing at
+    1/2, are fixed at 50 um. The eight entries of ``height_z`` sit at the
+    waveform-gate fractions. The interpolant is cubic.
     """
     fraction = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
-    stations = height_fractions(design)
+    free = height_fractions(design)
+    controls = np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT)
+    stations = np.concatenate([[0.0], free[:4], [0.5], free[4:], [1.0]])
     values = np.concatenate([
-        [ION_HEIGHT],
-        np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT),
+        [ION_HEIGHT], controls[:4], [ION_HEIGHT], controls[4:], [ION_HEIGHT],
     ])
     return CubicSpline(stations, values, bc_type="natural")(fraction)
 
@@ -323,7 +328,7 @@ def _round_trip_at(inbound, design, distance_dimless):
     xyz = np.array(xyz, copy=True)
     xyz[on_outbound, :2] = reflect_xy(xyz[on_outbound, :2])
     if inbound.length > 0.0:
-        xyz[:, 2] = inbound_height(design, inbound_s / inbound.length)
+        xyz[:, 2] = path_height(design, distance / (2.0 * inbound.length))
     return xyz
 
 

@@ -1,17 +1,17 @@
-"""Tokens and bounds for the current 24-parameter joint design.
+"""Tokens and bounds for the current 25-parameter joint design.
 
 Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
-- 7 height controls ``h0_z`` ... ``h6_z``
+- 8 height controls ``h0_z`` ... ``h7_z``
 - 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
-``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. Height stations
-are equal steps of inbound arc length. ``h0_z`` is the first station after
-the fixed 50 um start, and ``h6_z`` is the crossing. Gate positions are the
-nominal normalized times of the eight stored spline gates; the center gate
-stays at mid-path.
+``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. The time spline
+is cubic. Height stations are the same path fractions as the eight stored
+waveform gates. The start, the crossing, and the end stay at 50 um. Gate
+positions are the nominal normalized times of those eight gates; the center
+gate stays at mid-path.
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ class TokenSpec:
 
 
 def legal_bounds():
-    """Physical box of one joint vector, shape ``(24,)`` each."""
+    """Physical box of one joint vector, shape ``(25,)`` each."""
     space = DesignSpace()
     lower = np.concatenate([space.lower, np.full(N_FREE_GATES, -GATE_LIMIT)])
     upper = np.concatenate([space.upper, np.full(N_FREE_GATES, GATE_LIMIT)])
@@ -74,11 +74,11 @@ def joint_names():
 
 
 def height_positions():
-    """Arc-length fraction of each free height. The start itself is not free."""
+    """Round-trip fraction of each free height. Start, crossing, and end are fixed."""
     stations = np.asarray(height_fractions(None), dtype=np.float64)
-    if stations.size != N_HEIGHT + 1:
-        raise RuntimeError("height stations must be the start plus {} controls".format(N_HEIGHT))
-    return stations[1:]
+    if stations.size != N_HEIGHT:
+        raise RuntimeError("expected {} height controls".format(N_HEIGHT))
+    return stations
 
 
 def gate_positions():
@@ -91,7 +91,7 @@ def gate_positions():
 
 
 def pad_legacy_joint_rows(rows):
-    """Expand 20-parameter (4-gate) rows to the current 24-parameter vector."""
+    """Expand a four-gate row to the current joint vector by mirroring the return."""
     rows = np.asarray(rows, dtype=np.float64)
     if rows.ndim == 1:
         rows = rows.reshape(1, -1)

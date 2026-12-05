@@ -47,7 +47,7 @@ class ReferenceTests(unittest.TestCase):
             with_ideal=True,
         )
         self.assertTrue(result.ok, result.message)
-        self.assertLessEqual(abs(result.n_hold * SIM_DT - 100e-9), 0.5 * SIM_DT)
+        self.assertLessEqual(abs(result.n_hold * SIM_DT - 10e-9), 0.5 * SIM_DT)
         self.assertTrue(np.all(np.isfinite(result.quanta)))
         self.assertAlmostEqual(design.z_arm * L_SCALE, ION_HEIGHT_M)
         self.assertAlmostEqual(result.z_range[0] * L_SCALE, ION_HEIGHT_M, delta=1e-9)

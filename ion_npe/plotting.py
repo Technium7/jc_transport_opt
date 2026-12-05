@@ -306,49 +306,34 @@ def _height_profile(design):
 
 
 def _height_control_points(design):
-    """Arc length of the seven height controls, inbound and on the return.
+    """Arc length of the eight height controls on the full round trip.
 
     Distances are dimensionless 3D arc length, the same axis as the height
-    curve. Heights are micrometres. The start is fixed at 50 um and is
-    repeated at the end. The last control is the crossing and is drawn once,
-    at the path distance of the turnaround. The return copies the inbound
-    controls. Stations do not follow the transport waveform.
+    curve. Heights are micrometres. The start, the crossing, and the end are
+    fixed at 50 um. The eight controls use the waveform-gate fractions.
     """
-    from .design import N_HEIGHT
     from .trajectory import round_trip_arc
 
-    inbound, _ctrl = make_inbound(design)
     parameter, arc = round_trip_arc(design)
-    total = float(arc[-1])
 
-    def at(parameter_s):
-        return float(np.interp(parameter_s, parameter, arc))
+    def at(fraction):
+        return float(np.interp(float(fraction) * parameter[-1], parameter, arc))
 
-    stations = height_fractions(design)
-    values = np.concatenate([[ION_HEIGHT], np.asarray(design.height_z, dtype=float)])
-    distance = []
-    height = []
-    labels = []
-    for index, (fraction, z_value) in enumerate(zip(stations, values)):
-        z_um = float(z_value) * L_SCALE * 1e6
-        if index == 0:
-            distance.extend([0.0, total])
-            height.extend([z_um, z_um])
-            labels.extend(["start", "end"])
-        elif index == N_HEIGHT:
-            distance.append(at(inbound.length))
-            height.append(z_um)
-            labels.append("h{}".format(index - 1))
-        else:
-            station = at(fraction * inbound.length)
-            distance.extend([station, at(2.0 * inbound.length - fraction * inbound.length)])
-            height.extend([z_um, z_um])
-            labels.extend(["h{}".format(index - 1), ""])
+    points = [
+        (0.0, ION_HEIGHT, "start"),
+        (0.5, ION_HEIGHT, "center"),
+        (1.0, ION_HEIGHT, "end"),
+    ]
+    for index, (fraction, z_value) in enumerate(zip(
+        height_fractions(design), np.asarray(design.height_z, dtype=float),
+    )):
+        points.append((float(fraction), float(z_value), "h{}".format(index)))
+    points.sort(key=lambda item: item[0])
     return {
         "height": (
-            np.asarray(distance, dtype=float),
-            np.asarray(height, dtype=float),
-            labels,
+            np.asarray([at(item[0]) for item in points], dtype=float),
+            np.asarray([item[1] * L_SCALE * 1e6 for item in points], dtype=float),
+            [item[2] for item in points],
         ),
     }
 
@@ -363,7 +348,7 @@ def _draw_height_controls(ax, design, scale):
         distance * scale, height, s=28, marker="o", color="#E45756",
         zorder=4, label="height controls",
     )
-    ends = np.array([text in ("start", "end") for text in labels])
+    ends = np.array([text in ("start", "center", "end") for text in labels])
     if np.any(ends):
         ax.scatter(
             distance[ends] * scale, height[ends], s=32, marker="D", color="#333333",
