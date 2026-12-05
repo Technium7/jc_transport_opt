@@ -3,9 +3,9 @@
 The training sample is a Gaussian. Its mean is the center of each legal range
 and each coordinate's variance is that of a uniform draw over that range.
 Cross-entropy rounds then simulate the designs the network ranks as coldest.
-Height along the arm and through the bend, including the crossing, stays
-within 15 um of 50 um. The start and the end stay at 50 um. The free
-trajectory coordinates are the bend radius and the seven height controls.
+Each height station stays within 10 um of 50 um, including the start, the
+crossing, and the end. The free trajectory coordinates are the bend radius
+and one height at every waveform knot.
 ``(a, b)`` stays at ``(3, 1.5)``.
 The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
@@ -158,7 +158,7 @@ def _simulate_row(space, row, simulate_kwargs):
 
 
 def height_pin_columns(space=None):
-    """Joint-vector indices of ``h0_z`` through ``h6_z``."""
+    """Joint-vector indices of every free height, including the crossing."""
     space = space if space is not None else DesignSpace()
     names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
     return np.array(
@@ -284,7 +284,7 @@ def return_is_mirrored(row, atol=1e-12):
     return bool(np.allclose(values[-N_RETURN_GATES:], -outbound[::-1], atol=atol))
 
 
-def resample_return_gates(rows, rng, n_per_row=1, max_tries=160, fix_height=True):
+def resample_return_gates(rows, rng, n_per_row=1, max_tries=160, fix_height=False):
     """Keep junction, path, and outbound gates; draw independent return gates.
 
     Return offsets are a clipped Gaussian at 0, not the outbound mirror. A
@@ -365,7 +365,7 @@ def collect_independent_return(
     n_per_row=1,
     seed=0,
     simulate_kwargs=None,
-    fix_height=True,
+    fix_height=False,
     limit=None,
 ):
     """Simulate independent return gates on existing 100 m/s geometries.
@@ -942,8 +942,9 @@ def optimize_joint(
     design, both of which move the junction, the path, and the gates, and
     integrates the designs the network ranks lowest in each cloud. Each active
     round screens a fresh space-filling pool and integrates the low-heating,
-    high-uncertainty designs. ``fix_height`` pins ``h0_z`` through ``h6_z``
-    at 50 um, the same pin as ``--fix-height``.
+    high-uncertainty designs. ``fix_height`` pins every height station at
+    50 um, the same pin as ``--fix-height``. The default leaves those
+    controls free, including the start, the crossing, and the end.
     """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)

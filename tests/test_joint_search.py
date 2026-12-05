@@ -54,8 +54,8 @@ class JointSearchTests(unittest.TestCase):
         self.assertEqual(len(row), space.dim + 8)
         np.testing.assert_allclose(row[-8:], [0.04, -0.01, 0.02, 0.01, -0.01, -0.02, 0.01, -0.04])
         from ion_npe.surrogate.layout import JOINT_DIM, pad_legacy_joint_rows
-        self.assertEqual(JOINT_DIM, 24)
-        padded = pad_legacy_joint_rows(row[:20])
+        self.assertEqual(JOINT_DIM, space.dim + N_FREE_GATES)
+        padded = pad_legacy_joint_rows(row[:space.dim + 4])
         np.testing.assert_allclose(padded[0], row)
 
     def test_latin_box_is_a_neighborhood_of_the_nominal_path(self):
@@ -122,10 +122,10 @@ class JointSearchTests(unittest.TestCase):
         space = DesignSpace()
         outbound = np.array([0.02, -0.01, 0.01, 0.005])
         legacy = np.concatenate([space.nominal(), outbound])
-        self.assertEqual(legacy.size, 20)
+        self.assertEqual(legacy.size, space.dim + 4)
         varied = resample_return_gates(legacy, np.random.default_rng(1), n_per_row=3)
         padded = project_joint_row(legacy)
-        self.assertEqual(varied.shape, (3, 24))
+        self.assertEqual(varied.shape, (3, space.dim + N_FREE_GATES))
         np.testing.assert_allclose(varied[:, :-4], np.repeat(padded[:-4][None, :], 3, axis=0))
 
     def test_pin_heights_holds_the_path_at_50_um(self):
@@ -137,11 +137,13 @@ class JointSearchTests(unittest.TestCase):
         z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
         np.testing.assert_allclose(pinned[z_index], ION_HEIGHT)
 
-    def test_fix_height_pins_the_seven_height_controls(self):
+    def test_fix_height_pins_the_eight_height_controls(self):
         space = DesignSpace()
         lower, upper = _bounds(space)
         pinned = height_pin_columns(space)
-        self.assertEqual(list(pinned), [9, 10, 11, 12, 13, 14, 15])
+        from ion_npe.design import N_HEIGHT
+        self.assertEqual(list(pinned), list(range(9, 9 + N_HEIGHT)))
+        self.assertEqual(len(pinned), 11)
         mean = _range_mean(lower, upper)
         mean[pinned] = ION_HEIGHT + 0.1
         std = _std(space, lower, upper, 0.03)

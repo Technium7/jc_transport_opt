@@ -28,7 +28,8 @@ class DesignTests(unittest.TestCase):
         self.assertAlmostEqual(developed[0, 0], -0.7263, places=3)
         self.assertAlmostEqual(developed[0, 1], 0.0009, places=3)
         self.assertIn("h0_z", space.names)
-        self.assertIn("h6_z", space.names)
+        self.assertIn("h10_z", space.names)
+        self.assertAlmostEqual(HEIGHT_CAP_M, 10e-6)
         self.assertNotIn("c0_z", space.names)
         self.assertTrue(np.allclose(restored.height_z, 1.0))
         z_index = space.names.index("h0_z")
@@ -48,18 +49,19 @@ class DesignTests(unittest.TestCase):
         self.assertNotIn("z_cross", space.names)
         moved = vector.copy()
         moved[space.names.index("h0_z")] = 1.2
-        moved[space.names.index("h6_z")] = 0.8
+        moved[space.names.index("h5_z")] = 1.1
+        moved[space.names.index("h10_z")] = 0.8
         raised = space.unpack(moved)
         self.assertEqual(raised.z_arm, 1.0)
         self.assertAlmostEqual(raised.height_z[0], 1.2)
+        self.assertAlmostEqual(raised.height_z[5], 1.1)
         self.assertAlmostEqual(raised.height_z[-1], 0.8)
-        self.assertAlmostEqual(raised.z_cross, 0.8)
+        self.assertAlmostEqual(raised.z_cross, 1.1)
         from ion_npe.trajectory import path_geometry
         path = path_geometry(raised, n=601)
-        self.assertAlmostEqual(path[0, 2], 1.0)
-        self.assertAlmostEqual(path[-1, 2], 1.0)
-        self.assertAlmostEqual(path[len(path) // 2, 2], 0.8, places=5)
-        np.testing.assert_allclose(path[:, 2], path[::-1, 2], atol=1e-8)
+        self.assertAlmostEqual(path[0, 2], 1.2, places=5)
+        self.assertAlmostEqual(path[-1, 2], 0.8, places=5)
+        self.assertAlmostEqual(path[len(path) // 2, 2], 1.1, places=5)
         self.assertEqual(len(design.interior_z), 7)
         self.assertEqual(N_INTERIOR, 7)
         spacing = np.diff(design.interior_xyz[:, 0])
@@ -98,7 +100,7 @@ class DesignTests(unittest.TestCase):
         outside.cross_s = CROSS_CAP_M / L_SCALE + 0.05
         self.assertFalse(within_transport_caps(outside))
         high = space.nominal_design()
-        high.height_z = np.full(7, 1.0 + HEIGHT_CAP_M / L_SCALE + 0.05)
+        high.height_z = np.full(space.nominal_design().height_z.size, 1.0 + HEIGHT_CAP_M / L_SCALE + 0.05)
         self.assertFalse(within_transport_caps(high))
 
     def test_latin_puts_one_sample_in_each_bin(self):
