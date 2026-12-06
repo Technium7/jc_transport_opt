@@ -4,13 +4,12 @@ Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
-- 8 z-field-gradient gates (outbound ``ez0``…``ez3``, return ``ez4``…``ez7``); the path stays at 50 um, and the center and end samples stay at 0 V/m
+- 9 z-field-gradient gates (outbound ``ez0``…``ez3``, crossing ``ez4``, return ``ez5``…``ez8``); the path stays at 50 um, and the end samples stay at 0 V/m
 - 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
 ``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. The time spline
-and the z-gradient spline are both cubic. Z-gate positions are the same
-normalized times as the stored waveform gates. The center gate of each
-spline stays fixed.
+and the z-gradient spline are both cubic. Z-gate positions are the interior
+knots, including the crossing. The waveform center gate stays fixed.
 """
 
 from __future__ import annotations
@@ -73,12 +72,18 @@ def joint_names():
 
 
 def gate_positions():
-    """Normalized time of each stored gate. The center gate is omitted."""
+    """Normalized time of each stored waveform gate. The center gate is omitted."""
     knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)
     interior = knots[1:-1]
     return np.concatenate([interior[:N_OUTBOUND_GATES], interior[N_OUTBOUND_GATES + 1:]]).astype(
         np.float64
     )
+
+
+def z_gate_positions():
+    """Normalized time of each Ez gate, including the crossing at 1/2."""
+    knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)
+    return knots[1:-1].astype(np.float64)
 
 
 def pad_legacy_joint_rows(rows):
@@ -121,7 +126,8 @@ def joint_tokens():
     names = joint_names()
     if len(names) != joint_dim():
         raise RuntimeError("joint names and dimension disagree")
-    gates = gate_positions()
+    z_gates = z_gate_positions()
+    wave_gates = gate_positions()
     tokens = []
     n_z = 0
     n_gate = 0
@@ -134,11 +140,11 @@ def joint_tokens():
             position = 1.0
         elif name.startswith("ez"):
             group = GROUP_Z_GRADIENT
-            position = float(gates[n_z])
+            position = float(z_gates[n_z])
             n_z += 1
         else:
             group = GROUP_WAVEFORM
-            position = float(gates[n_gate])
+            position = float(wave_gates[n_gate])
             n_gate += 1
         tokens.append(TokenSpec(name, group, column, position))
     if n_z != N_Z_GATES or n_gate != N_FREE_GATES:

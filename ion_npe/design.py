@@ -1,10 +1,11 @@
 """Junction and trajectory design vector.
 
 The search coordinates are the eight symmetric Y-junction controls, the bend
-radius ``cross_s``, and eight z-field-gradient gates. The ion height stays at
-50 um along the whole path. The z gates sit on the same interior stations as
-the waveform gates and use the same cubic spline: four outbound, a center
-gate fixed at 0 V/m, and four return. The ends of that spline are 0 V/m.
+radius ``cross_s``, and nine z-field-gradient gates. The ion height stays at
+50 um along the whole path. The z gates sit on the interior spline stations,
+including the crossing, and use the same cubic spline as the time law: four
+outbound, a free center gate, and four return. The ends of that spline are
+0 V/m.
 The time profile stays at ``(a, b) = (3, 1.5)``. ``cross_s`` fixes the bend
 ``(x, y)``. Those coordinates are not separate search parameters. Waveform
 gates on the return half are free (the center gate offset stays at 0); a
@@ -96,9 +97,9 @@ N_TIME_GATES = N_SPLINE_GATES + 1
 # knot, including the ends, stays at 50 um. These knots are not search
 # coordinates.
 N_HEIGHT = N_TIME_GATES - 1
-# Eight stored z-gradient gates, the same stations as the stored waveform
-# gates. The center sample is omitted and stays at 0 V/m.
-N_Z_GATES = N_FREE_GATES
+# Nine stored z-gradient gates: four outbound, the crossing, and four return.
+# The ends of the spline stay at 0 V/m. The crossing gate is free.
+N_Z_GATES = N_SPLINE_GATES
 
 
 def stored_gate_offsets(offsets):
@@ -148,37 +149,31 @@ def free_gate_offsets(offsets):
 
 
 def stored_z_gates(gates):
-    """Eight stored z-gradient gates: outbound then return. The center is omitted.
+    """Nine interior Ez samples, including the crossing. The ends are not stored.
 
-    Nine spline samples drop the center, which stays at 0 V/m. A four-gate
-    vector is not mirrored: the return field is not the negative of the outbound field.
+    Eight values are the previous encoding, outbound then return, with the
+    crossing omitted. That crossing is filled with 0 V/m. The return field is
+    not the negative of the outbound field.
     """
     values = np.asarray(gates, dtype=float).reshape(-1)
     if values.size == N_Z_GATES:
         return values.astype(float, copy=True)
-    if values.size == N_SPLINE_GATES:
+    if values.size == N_FREE_GATES:
         return np.concatenate([
-            values[:N_OUTBOUND_GATES], values[-N_RETURN_GATES:],
-        ]).astype(float, copy=True)
+            values[:N_OUTBOUND_GATES],
+            [0.0],
+            values[N_OUTBOUND_GATES:],
+        ]).astype(float, copy=False)
     raise ValueError(
-        "z-gradient gates must be {} stored values or {} spline samples, got {}".format(
-            N_Z_GATES, N_SPLINE_GATES, values.size
+        "z-gradient gates must be {} interior samples or {} stored values, got {}".format(
+            N_Z_GATES, N_FREE_GATES, values.size
         )
     )
 
 
 def expand_z_gates(free):
-    """Nine z-gradient samples from stored gates. The center sample stays at 0 V/m."""
-    values = np.asarray(free, dtype=float).reshape(-1)
-    if values.size == N_SPLINE_GATES:
-        full = values.astype(float, copy=True)
-        full[N_OUTBOUND_GATES] = 0.0
-        return full
-    stored = stored_z_gates(values)
-    full = np.zeros(N_SPLINE_GATES)
-    full[:N_OUTBOUND_GATES] = stored[:N_OUTBOUND_GATES]
-    full[-N_RETURN_GATES:] = stored[N_OUTBOUND_GATES:]
-    return full
+    """Nine interior Ez samples. The crossing gate is stored with the others."""
+    return stored_z_gates(free)
 
 
 def height_control_fractions():
@@ -193,16 +188,12 @@ def height_control_fractions():
 
 
 def z_gate_fractions():
-    """Round-trip fractions of the eight free z-gradient gates.
+    """Round-trip fractions of the nine free z-gradient gates.
 
-    The stations match the stored waveform gates. The center knot at 1/2 is
-    omitted and the field there stays at 0 V/m. The ends at 0 and 1 are not
-    included; those samples are also 0 V/m.
+    The stations are the interior spline knots, including the crossing at
+    1/2. The ends at 0 and 1 are not included; those samples stay at 0 V/m.
     """
-    knots = height_control_fractions()
-    return np.concatenate([
-        knots[:N_OUTBOUND_GATES], knots[N_OUTBOUND_GATES + 1:],
-    ]).astype(float, copy=False)
+    return height_control_fractions().astype(float, copy=False)
 
 
 def bend_centerline(bend_x, handle, end_handle, cross_s, n=4000):
@@ -309,9 +300,9 @@ class TransportDesign:
     ``cross_s`` is the bend radius. It fixes the control ``(x, y)``. Those
     coordinates are not separate search parameters. The path height stays at
     50 um. ``z_gradient`` is the extra lab-frame Ez, in V/m, on the same
-    cubic spline as the time law. The stored gates are four outbound and four
-    return. The center gate and both ends stay at 0 V/m. Each free gate stays
-    within 100 V/m of zero.
+    cubic spline as the time law. The stored gates are four outbound, the
+    crossing, and four return. Both ends stay at 0 V/m. Each free gate,
+    including the crossing, stays within 100 V/m of zero.
     """
 
     junction: np.ndarray
@@ -410,7 +401,7 @@ class TransportDesign:
             value = np.full(N_HEIGHT, ION_HEIGHT)
         if name == "z_gradient":
             value = np.asarray(value, dtype=float).reshape(-1)
-            if value.size in (N_Z_GATES, N_SPLINE_GATES):
+            if value.size in (N_FREE_GATES, N_Z_GATES):
                 value = expand_z_gates(value)
         object.__setattr__(self, name, value)
         if name in ("cross_s", "interior_z", "bend_x", "handle", "end_handle"):

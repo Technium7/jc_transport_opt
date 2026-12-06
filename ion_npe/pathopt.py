@@ -1,8 +1,8 @@
 """Trajectory search over the bend radius and the z-field gradient.
 
 The junction stays at the developed design. The path height stays at 50 um.
-Eight z-gradient gates use the waveform stations and stay within 100 V/m of
-zero. Time-gate offsets move with the path.
+Nine z-gradient gates use the interior spline stations, including the
+crossing, and stay within 100 V/m of zero. Time-gate offsets move with the path.
 """
 
 from pathlib import Path

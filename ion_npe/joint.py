@@ -4,8 +4,8 @@ The training sample is a Gaussian. Its mean is the center of each legal range
 and each coordinate's variance is that of a uniform draw over that range.
 Cross-entropy rounds then simulate the designs the network ranks as coldest.
 The path height stays at 50 um. The free trajectory coordinates are the bend
-radius and eight z-field-gradient gates. Each gate stays within 100 V/m of
-zero. The center sample and both ends stay at 0 V/m.
+radius and nine z-field-gradient gates. Each gate, including the crossing,
+stays within 100 V/m of zero. Both ends stay at 0 V/m.
 ``(a, b)`` stays at ``(3, 1.5)``.
 The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
@@ -1115,7 +1115,7 @@ def optimize_joint(
         stray_field_line(simulate_kwargs),
         heating_line(simulate_kwargs),
         "path height: fixed at 50 um",
-        "z-gradient gates: eight, outbound then return; center and ends are 0 V/m",
+        "z-gradient gates: nine, outbound, crossing, then return; ends are 0 V/m",
         "free waveform gates: {} (outbound {} and return {}; center fixed)".format(
             N_FREE_GATES, N_OUTBOUND_GATES, N_FREE_GATES - N_OUTBOUND_GATES
         ),

@@ -28,8 +28,9 @@ class DesignTests(unittest.TestCase):
         self.assertAlmostEqual(developed[0, 0], -0.7263, places=3)
         self.assertAlmostEqual(developed[0, 1], 0.0009, places=3)
         self.assertIn("ez0", space.names)
-        self.assertIn("ez7", space.names)
-        self.assertNotIn("ez8", space.names)
+        self.assertIn("ez4", space.names)
+        self.assertIn("ez8", space.names)
+        self.assertNotIn("ez9", space.names)
         self.assertNotIn("h0_z", space.names)
         self.assertNotIn("c0_z", space.names)
         self.assertTrue(np.allclose(restored.height_z, 1.0))
@@ -52,7 +53,7 @@ class DesignTests(unittest.TestCase):
         moved = vector.copy()
         moved[space.names.index("ez0")] = 40.0
         moved[space.names.index("ez4")] = -25.0
-        moved[space.names.index("ez7")] = 10.0
+        moved[space.names.index("ez8")] = 10.0
         raised = space.unpack(moved)
         self.assertEqual(raised.z_arm, 1.0)
         self.assertEqual(raised.z_cross, 1.0)
@@ -60,15 +61,17 @@ class DesignTests(unittest.TestCase):
         from ion_npe.design import expand_z_gates
         from ion_npe.trajectory import path_geometry, z_field_gradient
         np.testing.assert_allclose(
-            expand_z_gates(raised.z_gradient)[[0, 4, -1]], [40.0, 0.0, 10.0],
+            expand_z_gates(raised.z_gradient)[[0, 4, -1]], [40.0, -25.0, 10.0],
         )
         path = path_geometry(raised, n=601)
         self.assertAlmostEqual(path[0, 2], 1.0, places=5)
         self.assertAlmostEqual(path[-1, 2], 1.0, places=5)
         self.assertAlmostEqual(path[len(path) // 2, 2], 1.0, places=5)
+        self.assertAlmostEqual(float(z_field_gradient(raised, 0.0)), 0.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(raised, 0.1)), 40.0, places=6)
-        self.assertAlmostEqual(float(z_field_gradient(raised, 0.5)), 0.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(raised, 0.5)), -25.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(raised, 0.9)), 10.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(raised, 1.0)), 0.0, places=6)
         self.assertEqual(len(design.interior_z), 7)
         self.assertEqual(N_INTERIOR, 7)
         spacing = np.diff(design.interior_xyz[:, 0])
@@ -107,7 +110,7 @@ class DesignTests(unittest.TestCase):
         outside.cross_s = CROSS_CAP_M / L_SCALE + 0.05
         self.assertFalse(within_transport_caps(outside))
         high = space.nominal_design()
-        high.z_gradient = np.full(8, Z_FIELD_CAP_V_M + 5.0)
+        high.z_gradient = np.full(9, Z_FIELD_CAP_V_M + 5.0)
         self.assertFalse(within_transport_caps(high))
 
     def test_latin_puts_one_sample_in_each_bin(self):

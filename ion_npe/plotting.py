@@ -310,7 +310,7 @@ def _z_gradient_profile(design):
 
 
 def _z_gradient_gates(design):
-    """Tau and Ez of the spline samples, including the fixed ends and center."""
+    """Tau and Ez of the spline samples. The ends are 0 V/m; the crossing is free."""
     from .design import N_TIME_GATES, expand_z_gates
 
     knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)

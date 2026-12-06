@@ -325,8 +325,9 @@ def z_field_gradient(design, tau):
     """Extra lab-frame Ez, in V/m, on the time-law spline.
 
     ``tau`` runs from 0 at the start to 1 at the end. The samples match the
-    z-gradient gates. The ends and the center gate are 0 V/m, and the spline
-    leaves and arrives with zero slope, the same constraints as the time law.
+    z-gradient gates, including the free crossing gate. The ends are 0 V/m,
+    and the spline leaves and arrives with zero slope, the same constraints
+    as the time law.
     """
     _require_design(design)
     tau = np.clip(np.asarray(tau, dtype=float), 0.0, 1.0)

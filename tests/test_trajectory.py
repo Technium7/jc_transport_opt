@@ -108,7 +108,7 @@ class TrajectoryTests(unittest.TestCase):
 
     def test_z_gradient_follows_the_waveform_gates(self):
         design = DesignSpace().nominal_design()
-        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 7.0, -11.0, 4.0, 9.0])
+        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 15.0, 7.0, -11.0, 4.0, 9.0])
         path = path_geometry(design, n=1201)
         np.testing.assert_allclose(path[:, 2], 1.0, atol=1e-8)
         fractions = height_fractions(design)
@@ -125,7 +125,7 @@ class TrajectoryTests(unittest.TestCase):
         self.assertAlmostEqual(float(path_height(design, 1.0)), 1.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(design, 0.0)), 0.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(design, 0.1)), 12.0, places=6)
-        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 0.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 15.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(design, 0.6)), 7.0, places=6)
         self.assertAlmostEqual(float(z_field_gradient(design, 1.0)), 0.0, places=6)
         self.assertGreater(
@@ -133,16 +133,25 @@ class TrajectoryTests(unittest.TestCase):
             1.0,
         )
 
-    def test_z_gates_share_the_waveform_gate_stations(self):
-        from ion_npe.design import z_gate_fractions
-        from ion_npe.surrogate.layout import gate_positions
+    def test_z_gates_include_the_crossing_and_the_ends_stay_at_zero(self):
+        from ion_npe.design import expand_z_gates, z_gate_fractions
+        from ion_npe.surrogate.layout import gate_positions, z_gate_positions
 
         design = DesignSpace().nominal_design()
-        np.testing.assert_allclose(z_gate_fractions(), gate_positions())
-        design.z_gradient = np.arange(1, 9, dtype=float)
+        np.testing.assert_allclose(
+            z_gate_fractions(), [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
+        )
+        np.testing.assert_allclose(z_gate_fractions(), z_gate_positions())
+        self.assertNotIn(0.5, np.round(gate_positions(), decimals=6).tolist())
+        design.z_gradient = np.arange(1, 10, dtype=float)
         self.assertAlmostEqual(float(z_field_gradient(design, z_gate_fractions()[0])), 1.0, places=6)
-        self.assertAlmostEqual(float(z_field_gradient(design, z_gate_fractions()[-1])), 8.0, places=6)
-        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 0.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 5.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, z_gate_fractions()[-1])), 9.0, places=6)
+        legacy = expand_z_gates(np.arange(1, 9, dtype=float))
+        np.testing.assert_allclose(legacy[4], 0.0)
+        legacy_design = DesignSpace().nominal_design()
+        legacy_design.z_gradient = np.arange(1, 9, dtype=float)
+        self.assertAlmostEqual(float(z_field_gradient(legacy_design, 0.5)), 0.0, places=6)
 
     def test_a_folded_waveform_does_not_move_the_height_stations(self):
         from ion_npe.schedule import schedule_is_admissible
@@ -164,7 +173,7 @@ class TrajectoryTests(unittest.TestCase):
     def test_z_gradient_does_not_move_the_path(self):
         design = DesignSpace().nominal_design()
         base = path_geometry(design, n=601)
-        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 7.0, -11.0, 4.0, 9.0])
+        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 15.0, 7.0, -11.0, 4.0, 9.0])
         moved = path_geometry(design, n=601)
         np.testing.assert_allclose(moved, base, atol=1e-8)
         np.testing.assert_allclose(control_polygon(design)[:, 2], ION_HEIGHT, atol=1e-8)
@@ -200,10 +209,10 @@ class TrajectoryTests(unittest.TestCase):
         design = DesignSpace().nominal_design()
         self.assertTrue(height_within_cap(design))
         design.interior_z = np.full(N_INTERIOR, 1.8)
-        design.z_gradient = np.full(8, 40.0)
+        design.z_gradient = np.full(9, 40.0)
         self.assertTrue(height_within_cap(design))
         np.testing.assert_allclose(path_geometry(design, n=81)[:, 2], ION_HEIGHT, atol=1e-8)
-        design.z_gradient = np.full(8, Z_FIELD_CAP_V_M + 5.0)
+        design.z_gradient = np.full(9, Z_FIELD_CAP_V_M + 5.0)
         self.assertFalse(within_transport_caps(design))
 
 

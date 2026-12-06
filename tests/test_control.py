@@ -124,7 +124,7 @@ class ControlVoltageTests(unittest.TestCase):
         from ion_npe.trajectory import z_field_gradient
 
         design = DesignSpace().nominal_design()
-        design.z_gradient = np.full(8, 40.0)
+        design.z_gradient = np.full(9, 40.0)
         sampled = dynamics_grid(design, TRANSPORT_SPEED_M_S, L_SCALE, SIM_DT)
         ez = z_field_gradient(design, sampled["tau"])
         solved = solve_transport_voltages(
