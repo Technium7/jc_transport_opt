@@ -18,6 +18,7 @@ export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
 export MPLBACKEND=Agg
+export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 final_start_seed="${FINAL_START_SEED:?FINAL_START_SEED is required}"
 
