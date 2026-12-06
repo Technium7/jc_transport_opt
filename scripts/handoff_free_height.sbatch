@@ -18,6 +18,7 @@ export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
+export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 handoff_start_seed="${HANDOFF_START_SEED:?HANDOFF_START_SEED is required}"
 handoff_seed_count="${HANDOFF_SEED_COUNT:-24}"

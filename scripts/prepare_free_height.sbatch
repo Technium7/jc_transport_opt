@@ -13,6 +13,7 @@
 
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"
+export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 
 /share/mehta/zx296/jc_transport_opt/.venv/bin/python scripts/prepare_basin_refinement.py \
