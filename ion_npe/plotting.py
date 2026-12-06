@@ -19,7 +19,9 @@ from .trajectory import (
     height_fractions,
     make_inbound,
     path_geometry,
+    s_of_tau,
     waveform_time_gates,
+    z_field_gradient,
 )
 
 # Same electrode system as ``control._responses`` / ``build_junction``.
@@ -297,6 +299,25 @@ def _colored_path(ax, xy, speed, vmin, vmax, lw=2.0):
     return drawn
 
 
+def _z_gradient_profile(design):
+    """Arc length in μm and extra Ez in V/m. The spline follows tau, like the time law."""
+    tau = np.linspace(0.0, 1.0, 401)
+    field = z_field_gradient(design, tau)
+    fraction = s_of_tau(tau, design.curves, design.n_time_gates, design.gate_offsets)
+    inbound, _ctrl = make_inbound(design)
+    distance_um = fraction * (2.0 * inbound.length) * L_SCALE * 1e6
+    return distance_um, field, tau
+
+
+def _z_gradient_gates(design):
+    """Tau and Ez of the spline samples, including the fixed ends and center."""
+    from .design import N_TIME_GATES, expand_z_gates
+
+    knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)
+    samples = np.concatenate([[0.0], expand_z_gates(design.z_gradient), [0.0]])
+    return knots, samples
+
+
 def _height_profile(design):
     """Arc length in μm and ion height in μm. Height does not follow the speed waveform."""
     path = path_geometry(design, n=1201)
@@ -489,20 +510,25 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None)
     right.set_title("transport waveform")
     right.set_xlim(0.0, distance[-1] * 1e6)
     right.set_ylim(0.0, vmax)
-    opt_distance, opt_height = _height_profile(design)
+    grad_distance, grad_field, grad_tau = _z_gradient_profile(design)
     if reference is not None:
-        ref_height_distance, ref_height = _height_profile(reference)
-        height.plot(ref_height_distance, ref_height, color="#9a9a9a", ls="--", lw=1.2, label="nominal")
+        ref_distance_g, ref_field, _ref_tau = _z_gradient_profile(reference)
+        height.plot(ref_distance_g, ref_field, color="#9a9a9a", ls="--", lw=1.2, label="nominal")
     height.plot(
-        opt_distance, opt_height, color="#4C78A8", lw=1.6,
-        label="path" if reference is None else "optimized",
+        grad_distance, grad_field, color="#4C78A8", lw=1.6,
+        label="Ez" if reference is None else "optimized Ez",
     )
-    height.axhline(ION_HEIGHT_M * 1e6, color="#333333", lw=0.7, ls=":", label="50 μm")
-    _draw_height_controls(height, design, scale=L_SCALE * 1e6)
+    gate_tau_z, gate_ez = _z_gradient_gates(design)
+    gate_distance_z = np.interp(gate_tau_z, grad_tau, grad_distance)
+    height.scatter(
+        gate_distance_z, gate_ez, s=28, marker="o", color="#E45756",
+        zorder=4, label="z gates",
+    )
+    height.axhline(0.0, color="#333333", lw=0.7, ls=":")
     height.set_xlabel("distance along the path (μm)")
-    height.set_ylabel("height (μm)")
-    height.set_title("height and control points")
-    height.set_xlim(0.0, opt_distance[-1])
+    height.set_ylabel("extra Ez (V/m)")
+    height.set_title("z field gradient, path height fixed at 50 μm")
+    height.set_xlim(0.0, grad_distance[-1])
     height.legend(
         frameon=False, fontsize=7, ncol=4,
         loc="upper center", bbox_to_anchor=(0.5, -0.32),

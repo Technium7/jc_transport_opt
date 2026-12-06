@@ -3,9 +3,9 @@
 The training sample is a Gaussian. Its mean is the center of each legal range
 and each coordinate's variance is that of a uniform draw over that range.
 Cross-entropy rounds then simulate the designs the network ranks as coldest.
-Each free height stays within 10 um of 50 um. The knots at the start and the
-end stay at 50 um. The crossing is free. The free trajectory coordinates are
-the bend radius and one height at each interior waveform knot.
+The path height stays at 50 um. The free trajectory coordinates are the bend
+radius and eight z-field-gradient gates. Each gate stays within 100 V/m of
+zero. The center sample and both ends stay at 0 V/m.
 ``(a, b)`` stays at ``(3, 1.5)``.
 The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
@@ -65,7 +65,7 @@ def _latin_half(space, lower, upper):
     for index, name in enumerate(names):
         if name.startswith("g"):
             half[index] = 0.08
-        elif name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
+        elif name == "cross_s" or name.startswith("ez") or name.endswith("_z") or name.startswith("z_"):
             half[index] = 0.40 * span[index]
         elif name in ("curve_a", "curve_b"):
             half[index] = 0.30 * span[index]
@@ -93,7 +93,7 @@ def _std(space, lower, upper, gate_std):
     for index, name in enumerate(names):
         if name.startswith("g"):
             std[index] = gate_std
-        elif name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
+        elif name == "cross_s" or name.startswith("ez") or name.endswith("_z") or name.startswith("z_"):
             std[index] = 0.22 * span[index]
         elif name in ("curve_a", "curve_b"):
             std[index] = 0.12 * span[index]
@@ -942,10 +942,9 @@ def optimize_joint(
     design, both of which move the junction, the path, and the gates, and
     integrates the designs the network ranks lowest in each cloud. Each active
     round screens a fresh space-filling pool and integrates the low-heating,
-    high-uncertainty designs. ``fix_height`` pins every free height at 50 um,
-    the same pin as ``--fix-height``. The default leaves the interior knots
-    free, including the crossing. The start and the end stay at 50 um either
-    way.
+    high-uncertainty designs. The path height is fixed at 50 um.
+    ``fix_height`` is accepted so older commands still run; there is no
+    height coordinate left to pin.
     """
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -958,7 +957,7 @@ def optimize_joint(
     local_std = _std(space, lower, upper, 0.03)
     pinned = height_pin_columns(space) if fix_height else None
     if pinned is not None:
-        print("height controls pinned at 50 um", flush=True)
+        print("path height fixed at 50 um", flush=True)
 
     if _cache_is_ready(cache, n):
         rows, quanta, totals, n_train, origin = _load_cache(cache)
@@ -1115,8 +1114,8 @@ def optimize_joint(
         force_line(simulate_kwargs),
         stray_field_line(simulate_kwargs),
         heating_line(simulate_kwargs),
-        "start and end height: fixed at 50 um",
-        "height controls: seven, from the start to the crossing, return is the mirror",
+        "path height: fixed at 50 um",
+        "z-gradient gates: eight, outbound then return; center and ends are 0 V/m",
         "free waveform gates: {} (outbound {} and return {}; center fixed)".format(
             N_FREE_GATES, N_OUTBOUND_GATES, N_FREE_GATES - N_OUTBOUND_GATES
         ),
@@ -1152,11 +1151,10 @@ def optimize_joint(
         "trajectory shift from nominal, unit norm: {:.4g}".format(path_shift),
         "waveform shift from nominal, gate norm: {:.4g}".format(gate_shift),
         "plotted bend radius s: {:.2f} um".format(design.cross_s * L_SCALE * 1e6),
-        "plotted start and end height: 50 um",
-        "plotted crossing height: {:.2f} um".format(design.z_cross * L_SCALE * 1e6),
-        "plotted height controls: {:.2f} to {:.2f} um".format(
-            design.height_z.min() * L_SCALE * 1e6,
-            design.height_z.max() * L_SCALE * 1e6,
+        "plotted path height: 50 um",
+        "plotted z-gradient gates: {:.4g} to {:.4g} V/m".format(
+            float(np.min(design.z_gradient)),
+            float(np.max(design.z_gradient)),
         ),
     ]
     text = "\n".join(lines) + "\n"

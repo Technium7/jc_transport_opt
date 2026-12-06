@@ -4,14 +4,13 @@ Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 
 - 8 junction controls
 - bend radius ``cross_s``
-- one height at each interior waveform knot, including the crossing; the ends stay at 50 um
+- 8 z-field-gradient gates (outbound ``ez0``…``ez3``, return ``ez4``…``ez7``); the path stays at 50 um, and the center and end samples stay at 0 V/m
 - 8 waveform-gate offsets (outbound ``g0``…``g3``, return ``g4``…``g7``)
 
 ``(a, b)`` is fixed at ``(3, 1.5)`` and is not a coordinate. The time spline
-is cubic. Free height stations are the interior waveform knots, including
-the crossing. The knots at 0 and 1 stay at 50 um.
-Gate positions are the nominal normalized times of the eight stored gates;
-the center gate offset stays at mid-path.
+and the z-gradient spline are both cubic. Z-gate positions are the same
+normalized times as the stored waveform gates. The center gate of each
+spline stays fixed.
 """
 
 from __future__ import annotations
@@ -23,13 +22,12 @@ import numpy as np
 from ion_npe.design import (
     DesignSpace,
     N_FREE_GATES,
-    N_HEIGHT,
     N_OUTBOUND_GATES,
     N_RETURN_GATES,
     N_TIME_GATES,
+    N_Z_GATES,
 )
 from ion_npe.model import LOG_FLOOR
-from ion_npe.trajectory import height_fractions
 
 # Same limit as ion_npe.joint.GATE_LIMIT. Kept here so this module does not
 # import the simulator or the electrode package.
@@ -39,6 +37,7 @@ E_REF_DEFAULT = 10.0
 
 GROUP_JUNCTION = "junction"
 GROUP_TRAJECTORY = "trajectory"
+GROUP_Z_GRADIENT = "z_gradient"
 GROUP_WAVEFORM = "waveform"
 GROUP_FIELD = "field"
 GROUP_CLS = "cls"
@@ -71,14 +70,6 @@ LEGACY_JOINT_DIM = int(DesignSpace().dim + N_OUTBOUND_GATES)
 def joint_names():
     space = DesignSpace()
     return tuple(space.names) + tuple("g{}".format(i) for i in range(N_FREE_GATES))
-
-
-def height_positions():
-    """Round-trip fraction of each free height. The ends are fixed at 50 um."""
-    stations = np.asarray(height_fractions(None), dtype=np.float64)
-    if stations.size != N_HEIGHT:
-        raise RuntimeError("expected {} height controls".format(N_HEIGHT))
-    return stations
 
 
 def gate_positions():
@@ -130,10 +121,9 @@ def joint_tokens():
     names = joint_names()
     if len(names) != joint_dim():
         raise RuntimeError("joint names and dimension disagree")
-    heights = height_positions()
     gates = gate_positions()
     tokens = []
-    n_height = 0
+    n_z = 0
     n_gate = 0
     for column, name in enumerate(names):
         if column < 8:
@@ -142,17 +132,17 @@ def joint_tokens():
         elif name == "cross_s":
             group = GROUP_TRAJECTORY
             position = 1.0
-        elif name.endswith("_z"):
-            group = GROUP_TRAJECTORY
-            position = float(heights[n_height])
-            n_height += 1
+        elif name.startswith("ez"):
+            group = GROUP_Z_GRADIENT
+            position = float(gates[n_z])
+            n_z += 1
         else:
             group = GROUP_WAVEFORM
             position = float(gates[n_gate])
             n_gate += 1
         tokens.append(TokenSpec(name, group, column, position))
-    if n_height != N_HEIGHT or n_gate != N_FREE_GATES:
-        raise RuntimeError("joint tokenization did not consume the height and gate blocks")
+    if n_z != N_Z_GATES or n_gate != N_FREE_GATES:
+        raise RuntimeError("joint tokenization did not consume the z-gradient and waveform blocks")
     return tuple(tokens)
 
 

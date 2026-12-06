@@ -772,7 +772,7 @@ def main(argv=None):
     )
     field_cem.add_argument(
         "--fix-height", action="store_true",
-        help="hold the interior path-height stations at 50 um and optimize the junction, bend radius, and waveform",
+        help="the path height is already fixed at 50 um; kept so older commands still run",
     )
     field_cem.add_argument("--epochs", type=int, default=40)
     field_cem.add_argument("--patience", type=int, default=10)

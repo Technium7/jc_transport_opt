@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from .active import acquire
-from .constants import CROSS_CAP_M, HEIGHT_CAP_M, L_SCALE, SIM_DT
+from .constants import CROSS_CAP_M, L_SCALE, SIM_DT, Z_FIELD_CAP_V_M
 from .dataset import Dataset, collect_dataset, design_is_admissible
 from .design import DesignSpace
 from .plotting import plot_active, plot_losses, plot_prediction, plot_trajectory
@@ -271,7 +271,8 @@ def run_study(
         "active rounds: {}".format(int(iterations)),
         "designs simulated: {}".format(len(full)),
         "noise seeds: {}".format(len(seeds)),
-        "height cap: {:.0f} um from 50 um".format(HEIGHT_CAP_M * 1e6),
+        "path height: fixed at 50 um",
+        "z-gradient cap: {:.0f} V/m".format(Z_FIELD_CAP_V_M),
         "crossing cap: {:.0f} um".format(CROSS_CAP_M * 1e6),
         "voltage hold: {:.4g} ns".format(baseline.n_hold * SIM_DT * 1e9),
         "nominal total quanta: {:.6g}".format(nominal_heating),

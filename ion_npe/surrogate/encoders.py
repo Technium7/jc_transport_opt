@@ -6,15 +6,24 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from .layout import GROUP_CLS, GROUP_FIELD, GROUP_JUNCTION, GROUP_TRAJECTORY, GROUP_WAVEFORM, joint_tokens
+from .layout import (
+    GROUP_CLS,
+    GROUP_FIELD,
+    GROUP_JUNCTION,
+    GROUP_TRAJECTORY,
+    GROUP_WAVEFORM,
+    GROUP_Z_GRADIENT,
+    joint_tokens,
+)
 
 
 _GROUP_ID = {
     GROUP_JUNCTION: 0,
     GROUP_TRAJECTORY: 1,
-    GROUP_WAVEFORM: 2,
-    GROUP_FIELD: 3,
-    GROUP_CLS: 4,
+    GROUP_Z_GRADIENT: 2,
+    GROUP_WAVEFORM: 3,
+    GROUP_FIELD: 4,
+    GROUP_CLS: 5,
 }
 
 

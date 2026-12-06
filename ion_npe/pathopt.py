@@ -1,8 +1,8 @@
-"""Trajectory search over the bend radius and the path height.
+"""Trajectory search over the bend radius and the z-field gradient.
 
-The junction stays at the developed design. One height sits on every interior
-waveform knot, including the crossing, and stays within 10 um of 50 um. The
-start and the end stay at 50 um. Time-gate offsets move with the path.
+The junction stays at the developed design. The path height stays at 50 um.
+Eight z-gradient gates use the waveform stations and stay within 100 V/m of
+zero. Time-gate offsets move with the path.
 """
 
 from pathlib import Path
@@ -19,7 +19,7 @@ from .train import train_predictor
 def _parts(space):
     names = space.names[8:]
     free_columns = np.array([
-        name in ("cross_s", "curve_a", "curve_b") or name.endswith("_z") or name.startswith("z_")
+        name in ("cross_s", "curve_a", "curve_b") or name.startswith("ez") or name.endswith("_z") or name.startswith("z_")
         for name in names
     ])
     return names, free_columns
@@ -79,7 +79,7 @@ def optimize_trajectory(
     offset_limit=0.10,
     simulate_kwargs=None,
 ):
-    """Search the bend radius, the control heights, and ``(a, b)``."""
+    """Search the bend radius, the z-gradient gates, and ``(a, b)``."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     simulate_kwargs = dict(simulate_kwargs or {})
@@ -227,11 +227,10 @@ def optimize_trajectory(
         "best quanta: {}".format(
             " ".join("{:.6g}".format(float(v)) for v in quanta[best_i].reshape(-1))
         ),
-        "best start and end height: 50 um",
-        "best crossing height: {:.2f} um".format(design.z_cross * 50.0),
+        "best path height: 50 um",
         "best bend radius s: {:.2f} um".format(design.cross_s * 50.0),
-        "best height controls: {:.2f} to {:.2f} um".format(
-            design.height_z.min() * 50.0, design.height_z.max() * 50.0
+        "best z-gradient gates: {:.4g} to {:.4g} V/m".format(
+            float(np.min(design.z_gradient)), float(np.max(design.z_gradient))
         ),
     ]
     text = "\n".join(lines) + "\n"

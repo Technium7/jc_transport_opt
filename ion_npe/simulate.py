@@ -24,7 +24,7 @@ from .constants import (
 from .control import electrode_acceleration, solve_transport_voltages
 from .dynamics import hold_steps, integrate, integrate_acceleration, path_directions, path_frame_noise
 from .junction import build_junction, path_frequencies
-from .trajectory import dynamics_grid
+from .trajectory import dynamics_grid, z_field_gradient
 
 
 @dataclass
@@ -175,6 +175,7 @@ def simulate_design(
         n_hold = hold_steps(voltage_update_s, sim_dt)
         solved = solve_transport_voltages(
             junction, xyz, omega2, directions, n_hold, sim_dt=sim_dt, diabatic=diabatic,
+            z_gradient_vm=z_field_gradient(design, sampled["tau"]),
         )
 
         def acceleration(position, hold):

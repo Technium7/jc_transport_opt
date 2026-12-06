@@ -1,14 +1,16 @@
 """Junction and trajectory design vector.
 
 The search coordinates are the eight symmetric Y-junction controls, the bend
-radius ``cross_s``, and one height at every interior waveform knot, including
-the crossing. The time profile stays at ``(a, b) = (3, 1.5)`` and the time
-spline is cubic. ``cross_s`` fixes the bend ``(x, y)``. Those coordinates are
-not separate search parameters. The height knots at the start and the end
-stay at 50 um. Waveform gates on the return half are free (the center gate
-offset stays at 0); a four-gate vector is still expanded by mirroring.
-``cross_s`` stays within 15 um of the RF center. Each free height stays
-within 10 um of 50 um. The arm ``(x, y)`` stays on the developed path.
+radius ``cross_s``, and eight z-field-gradient gates. The ion height stays at
+50 um along the whole path. The z gates sit on the same interior stations as
+the waveform gates and use the same cubic spline: four outbound, a center
+gate fixed at 0 V/m, and four return. The ends of that spline are 0 V/m.
+The time profile stays at ``(a, b) = (3, 1.5)``. ``cross_s`` fixes the bend
+``(x, y)``. Those coordinates are not separate search parameters. Waveform
+gates on the return half are free (the center gate offset stays at 0); a
+four-gate waveform vector is still expanded by mirroring. ``cross_s`` stays
+within 15 um of the RF center. Each z gate stays within 100 V/m of zero.
+The arm ``(x, y)`` stays on the developed path.
 """
 
 from dataclasses import dataclass, field
@@ -17,9 +19,9 @@ import numpy as np
 
 from .constants import (
     CROSS_CAP_M,
-    HEIGHT_CAP_M,
     ION_HEIGHT,
     L_SCALE,
+    Z_FIELD_CAP_V_M,
 )
 
 # Fixed arm controls. They are not free parameters; the path still uses them.
@@ -90,9 +92,13 @@ N_RETURN_GATES = 4
 N_FREE_GATES = N_OUTBOUND_GATES + N_RETURN_GATES
 N_SPLINE_GATES = N_OUTBOUND_GATES + 1 + N_RETURN_GATES
 N_TIME_GATES = N_SPLINE_GATES + 1
-# One free height at each interior waveform knot, including the crossing.
-# The knots at path fractions 0 and 1 stay at 50 um.
+# Interior waveform knots, including the crossing. The path height at every
+# knot, including the ends, stays at 50 um. These knots are not search
+# coordinates.
 N_HEIGHT = N_TIME_GATES - 1
+# Eight stored z-gradient gates, the same stations as the stored waveform
+# gates. The center sample is omitted and stays at 0 V/m.
+N_Z_GATES = N_FREE_GATES
 
 
 def stored_gate_offsets(offsets):
@@ -141,15 +147,62 @@ def free_gate_offsets(offsets):
     return stored_gate_offsets(offsets)
 
 
+def stored_z_gates(gates):
+    """Eight stored z-gradient gates: outbound then return. The center is omitted.
+
+    Nine spline samples drop the center, which stays at 0 V/m. A four-gate
+    vector is not mirrored: the return field is not the negative of the outbound field.
+    """
+    values = np.asarray(gates, dtype=float).reshape(-1)
+    if values.size == N_Z_GATES:
+        return values.astype(float, copy=True)
+    if values.size == N_SPLINE_GATES:
+        return np.concatenate([
+            values[:N_OUTBOUND_GATES], values[-N_RETURN_GATES:],
+        ]).astype(float, copy=True)
+    raise ValueError(
+        "z-gradient gates must be {} stored values or {} spline samples, got {}".format(
+            N_Z_GATES, N_SPLINE_GATES, values.size
+        )
+    )
+
+
+def expand_z_gates(free):
+    """Nine z-gradient samples from stored gates. The center sample stays at 0 V/m."""
+    values = np.asarray(free, dtype=float).reshape(-1)
+    if values.size == N_SPLINE_GATES:
+        full = values.astype(float, copy=True)
+        full[N_OUTBOUND_GATES] = 0.0
+        return full
+    stored = stored_z_gates(values)
+    full = np.zeros(N_SPLINE_GATES)
+    full[:N_OUTBOUND_GATES] = stored[:N_OUTBOUND_GATES]
+    full[-N_RETURN_GATES:] = stored[N_OUTBOUND_GATES:]
+    return full
+
+
 def height_control_fractions():
-    """Round-trip fractions of every free height.
+    """Round-trip fractions of the interior path knots.
 
     The waveform knots are ``N_TIME_GATES + 1`` equal steps from the start to
-    the end. The knots at 0 and 1 stay at 50 um. These fractions are the
-    interior knots, including the crossing at 1/2.
+    the end. Every knot, including these interior ones, stays at 50 um. The
+    crossing is the knot at 1/2.
     """
     knots = np.linspace(0.0, 1.0, N_TIME_GATES + 1)
     return knots[1:-1].astype(float, copy=False)
+
+
+def z_gate_fractions():
+    """Round-trip fractions of the eight free z-gradient gates.
+
+    The stations match the stored waveform gates. The center knot at 1/2 is
+    omitted and the field there stays at 0 V/m. The ends at 0 and 1 are not
+    included; those samples are also 0 V/m.
+    """
+    knots = height_control_fractions()
+    return np.concatenate([
+        knots[:N_OUTBOUND_GATES], knots[N_OUTBOUND_GATES + 1:],
+    ]).astype(float, copy=False)
 
 
 def bend_centerline(bend_x, handle, end_handle, cross_s, n=4000):
@@ -229,7 +282,6 @@ def interior_xyz_from_sz(
 
 
 def _feature_table():
-    z_half = HEIGHT_CAP_M / L_SCALE
     rows = [
         ("ai", -0.25, 0.35),
         ("da", 0.90, 2.30),
@@ -241,8 +293,8 @@ def _feature_table():
         ("co_l", 3.50, 6.50),
         ("cross_s", 0.0, _CROSS_HI),
     ]
-    for index in range(N_HEIGHT):
-        rows.append(("h{}_z".format(index), ION_HEIGHT - z_half, ION_HEIGHT + z_half))
+    for index in range(N_Z_GATES):
+        rows.append(("ez{}".format(index), -Z_FIELD_CAP_V_M, Z_FIELD_CAP_V_M))
     return tuple(rows)
 
 
@@ -255,11 +307,11 @@ class TransportDesign:
     """One Y junction and one round-trip trajectory through it.
 
     ``cross_s`` is the bend radius. It fixes the control ``(x, y)``. Those
-    coordinates are not separate search parameters. ``height_z`` is one height
-    at every interior waveform knot, including the crossing. The start and the
-    end stay at 50 um. The return half does not copy the outbound heights.
-    The bend and arm ``(x, y)`` stay on the developed geometry. Every free
-    height stays within 10 um of 50 um.
+    coordinates are not separate search parameters. The path height stays at
+    50 um. ``z_gradient`` is the extra lab-frame Ez, in V/m, on the same
+    cubic spline as the time law. The stored gates are four outbound and four
+    return. The center gate and both ends stay at 0 V/m. Each free gate stays
+    within 100 V/m of zero.
     """
 
     junction: np.ndarray
@@ -278,6 +330,7 @@ class TransportDesign:
     z_cross: float = ION_HEIGHT
     z_arm: float = ION_HEIGHT
     height_z: np.ndarray = field(default_factory=lambda: np.full(N_HEIGHT, ION_HEIGHT))
+    z_gradient: np.ndarray = field(default_factory=lambda: np.zeros(N_Z_GATES))
     interior_xyz: np.ndarray = field(init=False)
 
     def __post_init__(self):
@@ -303,14 +356,14 @@ class TransportDesign:
         if len(self.curves) != 2:
             raise ValueError("curves must be (a, b)")
         self.curves = (float(self.curves[0]), float(self.curves[1]))
-        self.height_z = np.asarray(self.height_z, dtype=float).reshape(-1).copy()
-        if self.height_z.size != N_HEIGHT:
-            raise ValueError("height_z must have length {}".format(N_HEIGHT))
+        self.height_z = np.full(N_HEIGHT, ION_HEIGHT)
         self.z_arm = float(ION_HEIGHT)
         self.z_bend = float(ION_HEIGHT)
-        stations = height_control_fractions()
-        crossing = int(np.argmin(np.abs(stations - 0.5)))
-        self.z_cross = float(self.height_z[crossing])
+        self.z_cross = float(ION_HEIGHT)
+        z_gates = np.asarray(self.z_gradient, dtype=float).reshape(-1)
+        if z_gates.size == 0:
+            z_gates = np.zeros(N_Z_GATES)
+        self.z_gradient = expand_z_gates(z_gates)
         self.arm_handle = float(self.arm_handle)
         if self.arm_handle <= 0.0:
             raise ValueError("arm_handle must be positive")
@@ -347,19 +400,19 @@ class TransportDesign:
             value = np.asarray(value, dtype=float).reshape(-1)
             if value.size in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
                 value = expand_free_gates(value)
-        if name == "z_arm":
+        if name in ("z_arm", "z_bend", "z_cross"):
             value = float(ION_HEIGHT)
         if name == "cross_s" and not isinstance(value, property):
             value = float(np.asarray(value, dtype=float).reshape(-1)[0])
         if name == "interior_z":
             value = np.asarray(value, dtype=float).reshape(-1).copy()
         if name == "height_z":
-            value = np.asarray(value, dtype=float).reshape(-1).copy()
+            value = np.full(N_HEIGHT, ION_HEIGHT)
+        if name == "z_gradient":
+            value = np.asarray(value, dtype=float).reshape(-1)
+            if value.size in (N_Z_GATES, N_SPLINE_GATES):
+                value = expand_z_gates(value)
         object.__setattr__(self, name, value)
-        if name == "height_z" and value.size == N_HEIGHT:
-            stations = height_control_fractions()
-            crossing = int(np.argmin(np.abs(stations - 0.5)))
-            object.__setattr__(self, "z_cross", float(value[crossing]))
         if name in ("cross_s", "interior_z", "bend_x", "handle", "end_handle"):
             if hasattr(self, "cross_s") and hasattr(self, "interior_z"):
                 try:
@@ -378,15 +431,17 @@ class TransportDesign:
 
 
 def within_transport_caps(design):
-    """Bend radius stays within 15 um. Each height stays within 10 um of 50 um."""
+    """Bend radius stays within 15 um. Each z gate stays within 100 V/m.
+
+    The path height is fixed at 50 um, so the old height band is not a
+    search limit.
+    """
     if design.cross_s * L_SCALE > CROSS_CAP_M + 1e-12:
         return False
-    heights = np.concatenate([
-        design.height_z,
-        [design.z_arm],
-    ])
-    deviation_m = np.abs(heights - ION_HEIGHT) * L_SCALE
-    return bool(np.all(deviation_m <= HEIGHT_CAP_M + 1e-12))
+    if np.any(np.abs(np.asarray(design.height_z) - ION_HEIGHT) > 1e-8):
+        return False
+    gates = stored_z_gates(design.z_gradient)
+    return bool(np.all(np.abs(gates) <= Z_FIELD_CAP_V_M + 1e-9))
 
 
 class DesignSpace:
@@ -407,11 +462,12 @@ class DesignSpace:
         return len(self.names)
 
     def nominal_design(self):
-        """Developed junction. The bend radius is 2 um and every height is 50 um."""
+        """Developed junction. The bend radius is 2 um, the path is at 50 um, and Ez is zero."""
         return TransportDesign(
             junction=DEFAULT_JUNCTION.copy(),
             interior_z=np.full(N_INTERIOR, ION_HEIGHT),
             height_z=np.full(N_HEIGHT, ION_HEIGHT),
+            z_gradient=np.zeros(N_Z_GATES),
             curves=(3.0, 1.5),
             arm_xyz=np.array(_ARM, dtype=float),
             cross_s=_CROSS_S,
@@ -431,7 +487,7 @@ class DesignSpace:
         values = np.concatenate([
             np.asarray(design.junction, dtype=float).reshape(8),
             [float(design.cross_s)],
-            np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT),
+            stored_z_gates(design.z_gradient),
         ])
         if values.size != self.dim:
             raise ValueError("packed design has the wrong length")
@@ -443,11 +499,12 @@ class DesignSpace:
             raise ValueError(
                 "design vector has length {}, expected {}".format(x.size, self.dim)
             )
-        height = 9
+        z_gate = 9
         return TransportDesign(
             junction=x[:8],
             interior_z=np.full(N_INTERIOR, ION_HEIGHT),
-            height_z=x[height:height + N_HEIGHT],
+            height_z=np.full(N_HEIGHT, ION_HEIGHT),
+            z_gradient=x[z_gate:z_gate + N_Z_GATES],
             curves=(3.0, 1.5),
             arm_xyz=np.array(_ARM, dtype=float),
             cross_s=x[8],
@@ -475,8 +532,8 @@ class DesignSpace:
 
         ``fraction`` 1 uses the full bounds. Smaller values stay closer to
         the developed junction and are more likely to confine. ``cap_fraction``
-        overrides that shrink for the bend radius and the control heights.
-        The radius bound is 15 um. Each height bound is 10 um from 50 um.
+        overrides that shrink for the bend radius and the z-gradient gates.
+        The radius bound is 15 um. Each z gate bound is 100 V/m.
         """
         lo, hi = self._bounds(fraction, cap_fraction)
         unit = rng.random((int(n), self.dim))
@@ -486,7 +543,7 @@ class DesignSpace:
         """Space-filling samples. Each coordinate is split into ``n`` equal bins.
 
         One design falls in each bin, so the radius, the junction, and the
-        control heights cover their ranges evenly instead of clumping.
+        z-gradient gates cover their ranges evenly instead of clumping.
         """
         from scipy.stats.qmc import LatinHypercube
 
@@ -505,7 +562,7 @@ class DesignSpace:
         lo = center + fraction * (self.lower - center)
         hi = center + fraction * (self.upper - center)
         for index, name in enumerate(self.names):
-            if name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
+            if name == "cross_s" or name.startswith("ez") or name.startswith("z_"):
                 lo[index] = center[index] + cap_fraction * (self.lower[index] - center[index])
                 hi[index] = center[index] + cap_fraction * (self.upper[index] - center[index])
         return lo, hi

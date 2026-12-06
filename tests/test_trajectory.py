@@ -1,4 +1,4 @@
-"""Trajectory geometry, including a free ion height."""
+"""Trajectory geometry. The path height stays at 50 um."""
 
 import unittest
 
@@ -14,6 +14,7 @@ from ion_npe.trajectory import (
     height_fractions,
     height_within_cap,
     path_height,
+    z_field_gradient,
     one_sided_time_gates,
     path_geometry,
     s_of_tau,
@@ -105,17 +106,11 @@ class TrajectoryTests(unittest.TestCase):
         np.testing.assert_allclose(mid[:2], design.cross_s * MIRROR_HAT, atol=0.03)
         np.testing.assert_allclose(mid[2], design.z_cross, atol=1e-6)
 
-    def test_height_follows_every_waveform_knot(self):
+    def test_z_gradient_follows_the_waveform_gates(self):
         design = DesignSpace().nominal_design()
-        design.height_z = np.array([
-            0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12,
-        ])
+        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 7.0, -11.0, 4.0, 9.0])
         path = path_geometry(design, n=1201)
-        self.assertAlmostEqual(path[0, 2], 1.0, places=5)
-        self.assertAlmostEqual(path[-1, 2], 1.0, places=5)
-        self.assertAlmostEqual(path[len(path) // 2, 2], 1.05, places=5)
-        self.assertLess(path[:, 2].min(), 0.9)
-        self.assertGreater(path[:, 2].max(), 1.1)
+        np.testing.assert_allclose(path[:, 2], 1.0, atol=1e-8)
         fractions = height_fractions(design)
         np.testing.assert_allclose(
             fractions, [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
@@ -126,35 +121,28 @@ class TrajectoryTests(unittest.TestCase):
         ])
         np.testing.assert_allclose(height_fractions(design), fractions)
         self.assertAlmostEqual(float(path_height(design, 0.0)), 1.0, places=6)
-        self.assertAlmostEqual(float(path_height(design, 0.5)), 1.05, places=6)
+        self.assertAlmostEqual(float(path_height(design, 0.5)), 1.0, places=6)
         self.assertAlmostEqual(float(path_height(design, 1.0)), 1.0, places=6)
-        self.assertAlmostEqual(float(path_height(design, 0.2)), 1.1, places=6)
-        self.assertAlmostEqual(float(path_height(design, 0.8)), 0.95, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.0)), 0.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.1)), 12.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 0.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.6)), 7.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 1.0)), 0.0, places=6)
         self.assertGreater(
-            abs(float(path_height(design, 0.2)) - float(path_height(design, 0.8))),
-            0.02,
+            abs(float(z_field_gradient(design, 0.2)) - float(z_field_gradient(design, 0.8))),
+            1.0,
         )
 
-    def test_height_controls_share_the_waveform_gate_stations(self):
-        from ion_npe.plotting import _height_control_points
-        from ion_npe.trajectory import round_trip_arc
+    def test_z_gates_share_the_waveform_gate_stations(self):
+        from ion_npe.design import z_gate_fractions
+        from ion_npe.surrogate.layout import gate_positions
 
         design = DesignSpace().nominal_design()
-        design.height_z = 0.88 + 0.02 * np.arange(9)
-        distance, height, labels = _height_control_points(design)["height"]
-        parameter, arc = round_trip_arc(design)
-        crossing = float(np.interp(0.5 * parameter[-1], parameter, arc))
-        self.assertAlmostEqual(float(distance[labels.index("center")]), crossing, places=6)
-        self.assertAlmostEqual(float(height[labels.index("center")]), 48.0, places=6)
-        self.assertAlmostEqual(float(distance[labels.index("start")]), 0.0, places=6)
-        self.assertAlmostEqual(float(height[labels.index("start")]), 50.0, places=6)
-        self.assertAlmostEqual(float(distance[labels.index("end")]), float(arc[-1]), places=6)
-        self.assertAlmostEqual(float(height[labels.index("end")]), 50.0, places=6)
-        self.assertAlmostEqual(
-            float(distance[labels.index("h0")]),
-            float(np.interp(0.1 * parameter[-1], parameter, arc)),
-            places=6,
-        )
+        np.testing.assert_allclose(z_gate_fractions(), gate_positions())
+        design.z_gradient = np.arange(1, 9, dtype=float)
+        self.assertAlmostEqual(float(z_field_gradient(design, z_gate_fractions()[0])), 1.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, z_gate_fractions()[-1])), 8.0, places=6)
+        self.assertAlmostEqual(float(z_field_gradient(design, 0.5)), 0.0, places=6)
 
     def test_a_folded_waveform_does_not_move_the_height_stations(self):
         from ion_npe.schedule import schedule_is_admissible
@@ -173,17 +161,14 @@ class TrajectoryTests(unittest.TestCase):
             design.gate_offsets, design.curves, design.n_time_gates,
         ))
 
-    def test_height_does_not_move_the_waveform_centerline(self):
+    def test_z_gradient_does_not_move_the_path(self):
         design = DesignSpace().nominal_design()
         base = path_geometry(design, n=601)
-        design.height_z = np.array([
-            0.85, 1.1, 0.9, 1.15, 1.05, 0.8, 1.05, 0.95, 1.12,
-        ])
+        design.z_gradient = np.array([12.0, -8.0, 5.0, -3.0, 7.0, -11.0, 4.0, 9.0])
         moved = path_geometry(design, n=601)
-        np.testing.assert_allclose(moved[:, :2], base[:, :2], atol=1e-8)
+        np.testing.assert_allclose(moved, base, atol=1e-8)
         np.testing.assert_allclose(control_polygon(design)[:, 2], ION_HEIGHT, atol=1e-8)
-        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), design.z_cross, places=5)
-        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), 1.05, places=5)
+        self.assertAlmostEqual(float(moved[len(moved) // 2, 2]), 1.0, places=5)
 
     def test_radius_fixes_bend_xy(self):
         design = DesignSpace().nominal_design()
@@ -208,12 +193,18 @@ class TrajectoryTests(unittest.TestCase):
         self.assertAlmostEqual(chords[-1], design.end_handle, places=6)
         self.assertLess(chords[-1], chords[-2])
 
-    def test_nominal_height_is_inside_the_cap_and_a_tall_bend_is_not(self):
+    def test_path_height_stays_at_50_um(self):
+        from ion_npe.constants import Z_FIELD_CAP_V_M
+        from ion_npe.design import within_transport_caps
+
         design = DesignSpace().nominal_design()
         self.assertTrue(height_within_cap(design))
         design.interior_z = np.full(N_INTERIOR, 1.8)
-        design.height_z = np.full(9, 1.8)
-        self.assertFalse(height_within_cap(design))
+        design.z_gradient = np.full(8, 40.0)
+        self.assertTrue(height_within_cap(design))
+        np.testing.assert_allclose(path_geometry(design, n=81)[:, 2], ION_HEIGHT, atol=1e-8)
+        design.z_gradient = np.full(8, Z_FIELD_CAP_V_M + 5.0)
+        self.assertFalse(within_transport_caps(design))
 
 
 if __name__ == "__main__":

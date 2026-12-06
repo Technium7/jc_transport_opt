@@ -35,13 +35,9 @@ class LocalNeighborhoodTests(unittest.TestCase):
         group = blocks(len(center))
         self.assertEqual(
             [space.names[i] for i in group["trajectory"]],
-            [
-                "cross_s",
-                "h0_z", "h1_z", "h2_z", "h3_z", "h4_z", "h5_z",
-                "h6_z", "h7_z", "h8_z",
-            ],
+            ["cross_s", "ez0", "ez1", "ez2", "ez3", "ez4", "ez5", "ez6", "ez7"],
         )
-        self.assertTrue(any(name.endswith("_z") for name in space.names))
+        self.assertTrue(any(name.startswith("ez") for name in space.names))
         half = neighborhood_half(space, lower, upper)
         self.assertGreater(half[-1], 0.07)
         lo, hi = box_around(center, half, lower, upper)
