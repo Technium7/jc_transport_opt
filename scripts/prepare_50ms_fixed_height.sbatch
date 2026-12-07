@@ -23,6 +23,12 @@ export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 refinement_audit_start="${REFINEMENT_AUDIT_START:?REFINEMENT_AUDIT_START is required}"
 final_start="${FINAL_START_SEED:?FINAL_START_SEED is required}"
+voltage_ns="${VOLTAGE_NS:-100}"
+case "${voltage_ns}" in
+  10) name_prefix=fh10ns ;;
+  100) name_prefix=fh50 ;;
+  *) echo "VOLTAGE_NS must be 10 or 100, got ${voltage_ns}" >&2; exit 2 ;;
+esac
 
 "${PYTHON}" scripts/prepare_basin_refinement.py \
   --discovery "${workflow_root}/discovery/joint.npz" \
@@ -38,13 +44,13 @@ if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
   exit 1
 fi
 
-physics=(--speed 50 --voltage-ns 100 --noise 10 --heating end --diabatic --fix-height)
+physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
 refinement_jobs=()
 for path in "${branches[@]}"; do
   region_index="${path##*/branch_}"
   region_index="${region_index%.npz}"
   refinement_seed=$((90 + region_index))
-  refinement_job=$(sbatch --parsable --time=16:00:00 --job-name="fh50-r${region_index}" \
+  refinement_job=$(sbatch --parsable --time=16:00:00 --job-name="${name_prefix}-r${region_index}" \
     --export=ALL,ION_NPE_ROOT="${PROJECT_DIR}" \
     scripts/mehta.sbatch field-cem \
     --data "${path}" \
@@ -72,8 +78,8 @@ done
 
 refinement_dependency=$(IFS=:; echo "${refinement_jobs[*]}")
 confirm_job=$(sbatch --parsable --dependency="afterok:${refinement_dependency}" \
-  --job-name=fh50-conf \
-  --export=ALL,ION_NPE_ROOT="${PROJECT_DIR}",WORKFLOW_ROOT="${workflow_root}",FINAL_START_SEED="${final_start}" \
+  --job-name="${name_prefix}-conf" \
+  --export=ALL,ION_NPE_ROOT="${PROJECT_DIR}",WORKFLOW_ROOT="${workflow_root}",FINAL_START_SEED="${final_start}",VOLTAGE_NS="${voltage_ns}" \
   scripts/confirm_50ms_fixed_height.sbatch)
 echo "confirmation ${confirm_job} after ${refinement_dependency}"
 echo "branches ${#branches[@]}"

@@ -4,7 +4,8 @@
 # Collection resimulates the fixed-height 24-D source, one independent return
 # waveform per geometry. Discovery, one refinement per handoff region, and
 # confirmation then search that same model: --speed 50, 10 V/m, end heating,
-# 100 ns, diabatic, --fix-height. Each physics flag is passed once.
+# diabatic, --fix-height. VOLTAGE_NS selects the hold (100 by default, 10 for
+# the 10 ns cycle). Each physics flag is passed once.
 # Prepare keeps at most three regions. It submits a refinement only for each
 # branch file it wrote, and confirmation reads those refine archives.
 set -euo pipefail
@@ -19,7 +20,13 @@ discovery_audit_start=9100
 handoff_start=9200
 refinement_audit_start=9300
 final_start=9400
-physics=(--speed 50 --voltage-ns 100 --noise 10 --heating end --diabatic --fix-height)
+voltage_ns="${VOLTAGE_NS:-100}"
+case "${voltage_ns}" in
+  10) name_prefix=fh10ns ;;
+  100) name_prefix=fh50 ;;
+  *) echo "VOLTAGE_NS must be 10 or 100, got ${voltage_ns}" >&2; exit 2 ;;
+esac
+physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
 
 if [[ "${RESUME_CONFIRM:-}" == 1 ]]; then
   shopt -s nullglob
@@ -28,8 +35,8 @@ if [[ "${RESUME_CONFIRM:-}" == 1 ]]; then
     echo "no finished refinement under ${workflow_root}" >&2
     exit 1
   fi
-  confirm_job=$(sbatch --parsable --job-name=fh50-conf \
-    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",FINAL_START_SEED=${final_start} \
+  confirm_job=$(sbatch --parsable --job-name="${name_prefix}-conf" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns} \
     scripts/confirm_50ms_fixed_height.sbatch)
   echo "output ${workflow_root}"
   echo "confirmation ${confirm_job}"
@@ -48,7 +55,7 @@ fi
 
 mkdir -p "${workflow_root}"
 
-collect_job=$(sbatch --parsable --time=16:00:00 --job-name=fh50-collect \
+collect_job=$(sbatch --parsable --time=16:00:00 --job-name="${name_prefix}-collect" \
   --export=ALL,ION_NPE_ROOT="${root}" \
   scripts/mehta.sbatch collect-joint \
   --source "${source_archive}" \
@@ -58,7 +65,7 @@ collect_job=$(sbatch --parsable --time=16:00:00 --job-name=fh50-collect \
   -o "${workflow_root}/collect")
 
 discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
-  --time=16:00:00 --job-name=fh50-disc \
+  --time=16:00:00 --job-name="${name_prefix}-disc" \
   --export=ALL,ION_NPE_ROOT="${root}" \
   scripts/mehta.sbatch field-cem \
   --data "${workflow_root}/collect/joint.npz" \
@@ -82,12 +89,12 @@ discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
   "${physics[@]}" \
   -o "${workflow_root}/discovery")
 
-handoff_job=$(sbatch --parsable --dependency=afterok:${discovery_job} --job-name=fh50-hand \
+handoff_job=$(sbatch --parsable --dependency=afterok:${discovery_job} --job-name="${name_prefix}-hand" \
   --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24 \
   scripts/handoff_quality_diversity.sbatch)
 
-prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name=fh50-prep \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start} \
+prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns} \
   scripts/prepare_50ms_fixed_height.sbatch)
 
 echo "output ${workflow_root}"

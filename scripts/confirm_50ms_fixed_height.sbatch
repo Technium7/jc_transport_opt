@@ -28,6 +28,11 @@ export MPLBACKEND=Agg
 export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 final_start_seed="${FINAL_START_SEED:?FINAL_START_SEED is required}"
+voltage_ns="${VOLTAGE_NS:-100}"
+case "${voltage_ns}" in
+  10|  100) ;;
+  *) echo "VOLTAGE_NS must be 10 or 100, got ${voltage_ns}" >&2; exit 2 ;;
+esac
 
 shopt -s nullglob
 refines=("${workflow_root}"/refine_*/joint.npz)
@@ -49,5 +54,5 @@ done
 "${PYTHON}" -u scripts/confirm_field.py \
   "${args[@]}" \
   --start-seed "${final_start_seed}" --count 64 --workers 16 \
-  --speed 50 --voltage-ns 100 --diabatic --heating end \
+  --speed 50 --voltage-ns "${voltage_ns}" --diabatic --heating end \
   --out "${workflow_root}/confirmation"
