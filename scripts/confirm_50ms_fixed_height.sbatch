@@ -1,5 +1,7 @@
 #!/bin/bash
-# Fresh-seed confirmation of the three 50 m/s fixed-height refinements.
+# Fresh-seed confirmation of the refinements that were actually written.
+# --top 3 is a cap. Handoff can keep fewer regions, and this job confirms
+# every refine_*/joint.npz that exists instead of requiring three archives.
 #SBATCH --job-name=fh50-conf
 #SBATCH --account=mehta
 #SBATCH --partition=mehta
@@ -27,10 +29,25 @@ export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 final_start_seed="${FINAL_START_SEED:?FINAL_START_SEED is required}"
 
+shopt -s nullglob
+refines=("${workflow_root}"/refine_*/joint.npz)
+if [[ ${#refines[@]} -eq 0 ]]; then
+  echo "no refinement archives under ${workflow_root}" >&2
+  exit 1
+fi
+IFS=$'\n' refines=($(printf '%s\n' "${refines[@]}" | sort))
+unset IFS
+
+args=()
+index=0
+for path in "${refines[@]}"; do
+  args+=(--design "challenger${index}" "${path}" best)
+  echo "confirm challenger${index} ${path}"
+  index=$((index + 1))
+done
+
 "${PYTHON}" -u scripts/confirm_field.py \
-  --design challenger0 "${workflow_root}/refine_0/joint.npz" best \
-  --design challenger1 "${workflow_root}/refine_1/joint.npz" best \
-  --design challenger2 "${workflow_root}/refine_2/joint.npz" best \
+  "${args[@]}" \
   --start-seed "${final_start_seed}" --count 64 --workers 16 \
   --speed 50 --voltage-ns 100 --diabatic --heating end \
   --out "${workflow_root}/confirmation"
