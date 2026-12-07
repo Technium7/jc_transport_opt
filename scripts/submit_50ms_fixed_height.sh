@@ -11,7 +11,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "${root}"
 mkdir -p /share/mehta/zx296/slurm_jobs
 
-workflow_root="${WORKFLOW_ROOT:-${root}/results/50ms_fixed_height_10ns}"
+workflow_root="${WORKFLOW_ROOT:-${root}/results/50ms_fixed_height_100ns}"
 source_archive="${SOURCE_ARCHIVE:-/share/mehta/zx296/jc_transport_opt/results/100ms_diabatic_base_asymmetric/joint.npz}"
 discovery_audit_start=9100
 handoff_start=9200
