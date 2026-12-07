@@ -8,6 +8,9 @@
 # the 10 ns cycle). Each physics flag is passed once.
 # Prepare keeps at most three regions. It submits a refinement only for each
 # branch file it wrote, and confirmation reads those refine archives.
+# NO_ELIGIBILITY_GATE=1 ranks every region by its best complete row. The
+# default still requires an audit-eligible row. RESUME_HANDOFF=1 reuses an
+# existing collect and discovery via SOURCE_WORKFLOW.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -27,6 +30,44 @@ case "${voltage_ns}" in
   *) echo "VOLTAGE_NS must be 10 or 100, got ${voltage_ns}" >&2; exit 2 ;;
 esac
 physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
+if [[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]]; then
+  name_prefix="${name_prefix}-t3"
+fi
+
+if [[ "${RESUME_HANDOFF:-}" == 1 ]]; then
+  source_workflow="${SOURCE_WORKFLOW:?SOURCE_WORKFLOW is required}"
+  if [[ "${workflow_root}" -ef "${source_workflow}" ]]; then
+    echo "refusing to reuse ${source_workflow} in place" >&2
+    exit 2
+  fi
+  if [[ -e "${workflow_root}/handoff" || -e "${workflow_root}/branches" \
+     || -e "${workflow_root}/confirmation" || -e "${workflow_root}/refine_0" ]]; then
+    echo "refusing to overwrite an existing workflow at ${workflow_root}" >&2
+    exit 2
+  fi
+  if [[ ! -f "${source_workflow}/collect/joint.npz" || ! -f "${source_workflow}/discovery/joint.npz" ]]; then
+    echo "source workflow is missing collect or discovery" >&2
+    exit 1
+  fi
+  mkdir -p "${workflow_root}"
+  ln -s "${source_workflow}/collect" "${workflow_root}/collect"
+  ln -s "${source_workflow}/discovery" "${workflow_root}/discovery"
+  handoff_job=$(sbatch --parsable --job-name="${name_prefix}-hand" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+    scripts/handoff_quality_diversity.sbatch)
+  prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+    scripts/prepare_50ms_fixed_height.sbatch)
+  echo "output ${workflow_root}"
+  echo "reused collect ${source_workflow}/collect"
+  echo "reused discovery ${source_workflow}/discovery"
+  echo "physics ${physics[*]}"
+  echo "eligibility gate $([[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]] && echo off || echo on)"
+  echo "fresh panels handoff ${handoff_start}-$((handoff_start + 23)), refinement ${refinement_audit_start}-$((refinement_audit_start + 47)), confirmation ${final_start}-$((final_start + 63))"
+  echo "handoff ${handoff_job}"
+  echo "prepare ${prepare_job} submits one refinement per written branch, then confirmation"
+  exit 0
+fi
 
 if [[ "${RESUME_CONFIRM:-}" == 1 ]]; then
   shopt -s nullglob
@@ -90,11 +131,11 @@ discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
   -o "${workflow_root}/discovery")
 
 handoff_job=$(sbatch --parsable --dependency=afterok:${discovery_job} --job-name="${name_prefix}-hand" \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24 \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
   scripts/handoff_quality_diversity.sbatch)
 
 prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns} \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
   scripts/prepare_50ms_fixed_height.sbatch)
 
 echo "output ${workflow_root}"

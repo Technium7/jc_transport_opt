@@ -30,12 +30,18 @@ case "${voltage_ns}" in
   *) echo "VOLTAGE_NS must be 10 or 100, got ${voltage_ns}" >&2; exit 2 ;;
 esac
 
+gate_args=()
+if [[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]]; then
+  gate_args+=(--no-eligibility-gate)
+fi
+
 "${PYTHON}" scripts/prepare_basin_refinement.py \
   --discovery "${workflow_root}/discovery/joint.npz" \
   --base "${workflow_root}/collect/joint.npz" \
   --out "${workflow_root}/branches" \
   --handoff "${workflow_root}/handoff/summary.json" \
-  --top 3
+  --top 3 \
+  "${gate_args[@]}"
 
 shopt -s nullglob
 mapfile -t branches < <(printf '%s\n' "${workflow_root}"/branches/branch_*.npz | sort)

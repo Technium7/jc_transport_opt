@@ -23,7 +23,7 @@ def _region(tag):
     return None
 
 
-def prepare(discovery, base, out, top=2, handoff=None):
+def prepare(discovery, base, out, top=2, handoff=None, require_eligible=True):
     discovery = Path(discovery)
     base = Path(base)
     out = Path(out)
@@ -56,7 +56,7 @@ def prepare(discovery, base, out, top=2, handoff=None):
         ranking = []
         for name in sorted({item for item in regions if item is not None}):
             members = np.flatnonzero((regions == name) & complete & np.isfinite(totals))
-            accepted = members[eligible[members]]
+            accepted = members[eligible[members]] if require_eligible else members
             if len(accepted):
                 if handoff_ranking is not None:
                     if str(name) not in handoff_ranking:
@@ -64,7 +64,8 @@ def prepare(discovery, base, out, top=2, handoff=None):
                     record = handoff_ranking[str(name)]
                     best = int(record["index"])
                     if best not in accepted:
-                        raise ValueError("handoff winner for {} is not audit-eligible".format(name))
+                        reason = "audit-eligible" if require_eligible else "a complete finite row"
+                        raise ValueError("handoff winner for {} is not {}".format(name, reason))
                     ranking_score = float(record["handoff_mean"])
                     handoff_mean = ranking_score
                 else:
@@ -96,7 +97,12 @@ def prepare(discovery, base, out, top=2, handoff=None):
                 else:
                     payload[key] = value
             payload["complete"] = complete[keep]
-            payload["incumbent_eligible"] = eligible[keep]
+            eligible_keep = np.array(eligible[keep], dtype=bool, copy=True)
+            if not require_eligible:
+                # The selected complete row is the refinement incumbent. The
+                # audit rule inside refinement is unchanged.
+                eligible_keep[np.flatnonzero(keep == best_index)] = True
+            payload["incumbent_eligible"] = eligible_keep
             payload["origin"] = origin[keep].astype("U32")
             path = out / "branch_{}.npz".format(rank)
             np.savez(path, **payload)
@@ -117,9 +123,14 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--top", type=int, default=2)
     parser.add_argument("--handoff", default=None, help="shared fresh-panel region ranking JSON")
+    parser.add_argument(
+        "--no-eligibility-gate", action="store_true",
+        help="accept each region's best complete finite handoff row, ignoring incumbent_eligible",
+    )
     args = parser.parse_args()
     print(json.dumps(prepare(
         args.discovery, args.base, args.out, args.top, handoff=args.handoff,
+        require_eligible=not args.no_eligibility_gate,
     ), indent=2))
 
 
