@@ -128,29 +128,27 @@ class JointSearchTests(unittest.TestCase):
         self.assertEqual(varied.shape, (3, space.dim + N_FREE_GATES))
         np.testing.assert_allclose(varied[:, :-4], np.repeat(padded[:-4][None, :], 3, axis=0))
 
-    def test_pin_heights_holds_the_path_at_50_um(self):
-        from ion_npe.constants import ION_HEIGHT
+    def test_pin_heights_has_no_height_columns(self):
         space = DesignSpace()
         row = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)])
-        row[space.names.index("h0_z")] = ION_HEIGHT + 0.2
+        row[space.names.index("ez0")] = 25.0
         pinned = _pin_heights(row, space)
-        z_index = [index for index, name in enumerate(space.names) if name.endswith("_z")]
-        np.testing.assert_allclose(pinned[z_index], ION_HEIGHT)
+        self.assertEqual(len(height_pin_columns(space)), 0)
+        self.assertAlmostEqual(float(pinned[space.names.index("ez0")]), 25.0)
+        design = _unpack(space, pinned)
+        self.assertTrue(np.allclose(design.height_z, ION_HEIGHT))
 
-    def test_fix_height_pins_the_eight_height_controls(self):
+    def test_fix_height_does_not_pin_the_z_gates(self):
         space = DesignSpace()
         lower, upper = _bounds(space)
         pinned = height_pin_columns(space)
-        from ion_npe.design import N_HEIGHT
-        self.assertEqual(list(pinned), list(range(9, 9 + N_HEIGHT)))
-        self.assertEqual(len(pinned), 9)
+        self.assertEqual(list(pinned), [])
         mean = _range_mean(lower, upper)
-        mean[pinned] = ION_HEIGHT + 0.1
         std = _std(space, lower, upper, 0.03)
         drawn = _draw(np.random.default_rng(1), 20, mean, std, lower, upper, space, pinned=pinned)
-        np.testing.assert_allclose(drawn[:, pinned], ION_HEIGHT)
-        gauss = _draw_gaussian(np.random.default_rng(2), 20, mean, lower, upper, space, pinned=pinned)
-        np.testing.assert_allclose(gauss[:, pinned], ION_HEIGHT)
+        self.assertGreater(float(np.std(drawn[:, space.names.index("ez0")])), 1.0)
+        for row in drawn:
+            self.assertTrue(np.allclose(_unpack(space, row).height_z, ION_HEIGHT))
 
 
 if __name__ == "__main__":

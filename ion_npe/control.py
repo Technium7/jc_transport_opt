@@ -128,6 +128,7 @@ def _penalized_fit(matrix, target):
 
 def solve_transport_voltages(
     junction, xyz, omega2, directions, n_hold, sim_dt=SIM_DT, diabatic=False,
+    z_gradient_vm=None,
 ):
     """Least-squares voltage set at each hold along ``xyz``.
 
@@ -136,7 +137,9 @@ def solve_transport_voltages(
     samples one voltage set covers. ``diabatic`` fits the DC gradient so the
     electrode field produces the waveform acceleration at the design point
     and keeps the Hessian at the secular curvature. ``diabatic=False`` zeros
-    that gradient (the adiabatic well).
+    that gradient (the adiabatic well). ``z_gradient_vm`` is an extra
+    lab-frame Ez, in V/m, at each path sample. It is added to the z component
+    of the fitted field. ``None`` adds nothing.
     """
     xyz = np.asarray(xyz, dtype=float)
     omega2 = np.asarray(omega2, dtype=float)
@@ -155,6 +158,14 @@ def solve_transport_voltages(
     well_accel = path_acceleration(xyz * L_SCALE, sim_dt)
     if not diabatic:
         well_accel = np.zeros_like(well_accel)
+    if z_gradient_vm is not None:
+        z_gradient_vm = np.asarray(z_gradient_vm, dtype=float).reshape(-1)
+        if z_gradient_vm.size != len(xyz):
+            raise ValueError(
+                "z_gradient_vm must have one value per path sample, got {}".format(
+                    z_gradient_vm.size
+                )
+            )
 
     # SI rows: volts, V/m, V/m^2. This is the notebook's constraint order.
     grad_si = grad / L_SCALE
@@ -174,6 +185,9 @@ def solve_transport_voltages(
         hessian_lab = frame.T @ np.diag(kappa[index]) @ frame
         accel = well_accel[update_indices[index]]
         gradient = -rf_grad_si[index] - (MASS / CHARGE) * accel
+        if z_gradient_vm is not None:
+            gradient = np.array(gradient, dtype=float, copy=True)
+            gradient[2] += float(z_gradient_vm[update_indices[index]])
         curvature = _upper(hessian_lab / L_SCALE ** 2 - rf_hess_si[index])
         return gradient, curvature
 

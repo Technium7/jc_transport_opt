@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 from ion_npe.constants import ION_HEIGHT, TRANSPORT_SPEED_M_S, VOLTAGE_UPDATE_S
-from ion_npe.design import N_FREE_GATES, N_HEIGHT, DesignSpace
+from ion_npe.design import N_FREE_GATES, DesignSpace
 from ion_npe.surrogate.layout import pad_legacy_joint_rows
 from ion_npe.farm import get_farm
 from ion_npe.joint import (
@@ -1058,10 +1058,8 @@ def _partial_totals(quanta):
 
 
 def _height_columns(space):
-    """Columns of every free height in a joint design vector."""
+    """Columns of free path-height controls. The current vector has none."""
     columns = [index for index, name in enumerate(space.names) if name.endswith("_z")]
-    if len(columns) != N_HEIGHT:
-        raise RuntimeError("expected {} height controls, found {}".format(N_HEIGHT, len(columns)))
     return np.asarray(columns, dtype=int)
 
 
@@ -1787,7 +1785,7 @@ def _local_correlation(space, dimension):
     names = list(space.names) + ["g{}".format(i) for i in range(int(dimension) - space.dim)]
     correlation = np.eye(len(names))
     for chosen, rho in (
-        ([i for i, name in enumerate(names) if name.endswith("_z")], 0.75),
+        ([i for i, name in enumerate(names) if name.startswith("ez") or name.endswith("_z")], 0.75),
         ([i for i, name in enumerate(names) if name.startswith("g")], 0.65),
     ):
         for left in chosen:

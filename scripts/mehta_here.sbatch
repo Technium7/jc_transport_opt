@@ -22,6 +22,7 @@ fi
 
 cd "${SLURM_SUBMIT_DIR}"
 mkdir -p /share/mehta/zx296/slurm_jobs
+export PYTHONPATH="${PWD}${PYTHONPATH:+:${PYTHONPATH}}"
 
 export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1

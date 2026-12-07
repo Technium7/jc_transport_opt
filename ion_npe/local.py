@@ -52,7 +52,7 @@ def neighborhood_half(space, lower, upper):
     for index, name in enumerate(names):
         if name.startswith("g"):
             half[index] = 0.08
-        elif name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
+        elif name == "cross_s" or name.startswith("ez") or name.endswith("_z") or name.startswith("z_"):
             half[index] = 0.40 * span[index]
         elif name in ("curve_a", "curve_b"):
             half[index] = 0.30 * span[index]
@@ -531,10 +531,10 @@ def optimize_local(
         "trajectory shift from nominal, unit norm: {:.4g}".format(path_shift),
         "waveform shift from nominal, gate norm: {:.4g}".format(gate_shift),
         "best bend radius s: {:.2f} um".format(design.cross_s * L_SCALE * 1e6),
-        "best start and end height: 50 um",
-        "best height controls: {:.2f} to {:.2f} um".format(
-            design.height_z.min() * L_SCALE * 1e6,
-            design.height_z.max() * L_SCALE * 1e6,
+        "best path height: 50 um",
+        "best z-gradient gates: {:.4g} to {:.4g} V/m".format(
+            float(np.min(design.z_gradient)),
+            float(np.max(design.z_gradient)),
         ),
     ]
     text = "\n".join(lines) + "\n"

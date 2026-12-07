@@ -30,14 +30,18 @@ MASS = 40 * ct.atomic_mass
 CHARGE = ct.elementary_charge
 HBAR = ct.hbar
 
-# Default ion height. Nominal designs sit here; every height station can move.
+# Default ion height. The transport path stays at this height.
 ION_HEIGHT = ION_HEIGHT_M / L_SCALE
 
-# Collection and optimization stay inside these limits. Each height station
-# stays within 10 um of 50 um. The bend radius stays within 15 um of the RF
-# null, and the crossing lies at most 15 um from the origin along the +120
-# degree line.
+# Collection and optimization stay inside these limits. The path height is
+# fixed, so the old 10 um height band is not a search coordinate. The bend
+# radius stays within 15 um of the RF null, and the crossing lies at most
+# 15 um from the origin along the +120 degree line.
 HEIGHT_CAP_M = 10e-6
+# Extra target Ez at each free z-gradient gate, in V/m. This is the same
+# scale as the documented stray-field amplitude. The ends and the center
+# gate stay at 0.
+Z_FIELD_CAP_V_M = 100.0
 RADIUS_CAP_M = 15e-6
 CROSS_CAP_M = 15e-6
 

@@ -1,19 +1,18 @@
 """Three-dimensional transport path and the time law that moves along it.
 
 The ion starts at ``(x_start, 0, 50 um)`` and ends at the reflection of that
-point, also at 50 um. One free height sits on every interior waveform knot,
-including the crossing. The return does not copy the outbound heights. The
+point, also at 50 um. The height stays at 50 um along the whole path. The
 arm ``(x, y)`` stays on the developed path. The bend radius ``cross_s`` fixes
-the bend ``(x, y)``. ``z`` is a cubic Hermite spline through the fixed ends
-and those free stations, so it stays between them. It is not solved from a
-height model. The time law is still the original cubic spline.
+the bend ``(x, y)``. An extra lab-frame Ez is a cubic spline on the same
+gates as the time law. The ends and the center gate are 0 V/m. The time law
+is still the original cubic spline.
 """
 
 import numpy as np
-from scipy.interpolate import BSpline, CubicSpline, PchipInterpolator
+from scipy.interpolate import BSpline, CubicSpline
 
-from .constants import HEIGHT_CAP_M, ION_HEIGHT, L_SCALE
-from .design import N_HEIGHT, TransportDesign, height_control_fractions
+from .constants import ION_HEIGHT, L_SCALE
+from .design import N_HEIGHT, N_TIME_GATES, TransportDesign, expand_z_gates, height_control_fractions
 
 
 def generate_knot_vector(num_ctrlpts, degree=3):
@@ -303,33 +302,41 @@ def make_inbound(design):
 
 
 def height_fractions(design):
-    """Where every free height sits on the full round trip.
+    """Interior path fractions. Every station, including these, stays at 50 um.
 
     The stations are the interior waveform knots, including the crossing.
-    The knots at 0 and 1 are not included; those stay at 50 um. The stations
-    do not move when ``(a, b)`` or the gate offsets change.
+    They do not move when ``(a, b)`` or the gate offsets change.
     """
     del design
     fractions = height_control_fractions()
     if fractions.size != N_HEIGHT:
-        raise RuntimeError("expected {} height controls".format(N_HEIGHT))
+        raise RuntimeError("expected {} interior path knots".format(N_HEIGHT))
     return fractions
 
 
 def path_height(design, fraction):
-    """Ion height on the full round trip.
+    """Ion height on the full round trip. Every sample is 50 um."""
+    del design
+    fraction = np.asarray(fraction, dtype=float)
+    return np.full(np.shape(fraction), ION_HEIGHT, dtype=float)
 
-    ``fraction`` 0 is the start and 1 is the end. Both are fixed at 50 um.
-    ``height_z`` is the height at each interior waveform knot, including the
-    crossing at 1/2. The interpolant is a cubic Hermite spline, so the path
-    stays between neighboring heights and inside the 10 um cap.
+
+def z_field_gradient(design, tau):
+    """Extra lab-frame Ez, in V/m, on the time-law spline.
+
+    ``tau`` runs from 0 at the start to 1 at the end. The samples match the
+    z-gradient gates, including the free crossing gate. The ends are 0 V/m,
+    and the spline leaves and arrives with zero slope, the same constraints
+    as the time law.
     """
-    fraction = np.clip(np.asarray(fraction, dtype=float), 0.0, 1.0)
-    free = height_fractions(design)
-    controls = np.asarray(design.height_z, dtype=float).reshape(N_HEIGHT)
-    stations = np.concatenate([[0.0], free, [1.0]])
-    values = np.concatenate([[ION_HEIGHT], controls, [ION_HEIGHT]])
-    return PchipInterpolator(stations, values)(fraction)
+    _require_design(design)
+    tau = np.clip(np.asarray(tau, dtype=float), 0.0, 1.0)
+    interior = expand_z_gates(design.z_gradient)
+    knots = np.linspace(0.0, 1.0, int(N_TIME_GATES) + 1)
+    samples = np.concatenate([[0.0], interior, [0.0]])
+    dt = np.diff(knots)
+    coeffs = _solve_spline_1d(samples[0], samples[1:], dt)
+    return _eval_spline_1d(coeffs, tau, dt)
 
 
 def _round_trip_at(inbound, design, distance_dimless):
@@ -369,10 +376,10 @@ def round_trip_arc(design, n=1201):
 
 
 def height_within_cap(design, n=241):
-    """The ion stays within 10 um of the 50 um height along the whole path."""
+    """The ion stays at 50 um along the whole path."""
     path = path_geometry(design, n=int(n))
     deviation_m = float(np.max(np.abs(path[:, 2] - ION_HEIGHT))) * L_SCALE
-    return deviation_m <= HEIGHT_CAP_M + 1e-9
+    return deviation_m <= 1e-9
 
 
 def path_geometry(design, n=601):

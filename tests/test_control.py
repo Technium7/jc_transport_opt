@@ -119,6 +119,33 @@ class ControlVoltageTests(unittest.TestCase):
         )
         self.assertTrue(np.isfinite(acceleration).all())
 
+    def test_extra_ez_appears_in_the_vertical_acceleration(self):
+        from ion_npe.constants import CHARGE, MASS
+        from ion_npe.trajectory import z_field_gradient
+
+        design = DesignSpace().nominal_design()
+        design.z_gradient = np.full(9, 40.0)
+        sampled = dynamics_grid(design, TRANSPORT_SPEED_M_S, L_SCALE, SIM_DT)
+        ez = z_field_gradient(design, sampled["tau"])
+        solved = solve_transport_voltages(
+            self.junction, self.xyz, self.omega2, self.directions, self.n_hold,
+            z_gradient_vm=ez,
+        )
+        index = int(np.argmax(np.abs(ez[solved.update_indices])))
+        hold = int(solved.update_indices[index])
+        center = self.xyz[hold] * L_SCALE
+        forced = electrode_acceleration(
+            self.junction, solved.voltages[index], solved.scale, center
+        )
+        quiet = electrode_acceleration(
+            self.junction, self.solved.voltages[index], self.solved.scale, center
+        )
+        expected = -(CHARGE / MASS) * float(ez[hold])
+        self.assertGreater(abs(expected), 1.0)
+        self.assertAlmostEqual(
+            float(forced[2] - quiet[2]), expected, delta=0.05 * abs(expected)
+        )
+
     def test_simulation_defaults_to_solved_electrode_voltages(self):
         settings = simulation_settings({"noise_std_Vm": 0.0, "seeds": (0,)})
         self.assertEqual(settings["force"], FORCE_ELECTRODE_VOLTAGES)
