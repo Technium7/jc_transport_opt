@@ -51,6 +51,10 @@ if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
 fi
 
 physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
+if [[ "${FREE_MID_TIME:-}" == 1 ]]; then
+  physics+=(--free-mid-time)
+  name_prefix="${name_prefix}-mid"
+fi
 refinement_jobs=()
 for path in "${branches[@]}"; do
   region_index="${path##*/branch_}"

@@ -153,6 +153,7 @@ def _cmd_collect_joint(args):
         simulate_kwargs=_physics(args),
         fix_height=args.fix_height,
         limit=args.limit,
+        free_mid_time=args.free_mid_time,
     )
 
 
@@ -469,6 +470,11 @@ def main(argv=None):
     collect_joint.add_argument(
         "--fix-height", action="store_true",
         help="pin the seven path-height controls at 50 um",
+    )
+    collect_joint.add_argument(
+        "--free-mid-time", action="store_true",
+        help="draw t_mid in [0.35, 0.65] and store the 25-parameter vector; "
+        "off by default, which keeps the 24-parameter collection",
     )
     collect_joint.set_defaults(func=_cmd_collect_joint)
 

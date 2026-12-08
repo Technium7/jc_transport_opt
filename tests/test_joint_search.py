@@ -117,6 +117,25 @@ class JointSearchTests(unittest.TestCase):
         self.assertGreater(float(np.median(delta)), 1e-3)
         self.assertGreater(int(np.sum(~np.array([return_is_mirrored(row) for row in varied]))), 0)
 
+    def test_free_mid_time_collection_draws_t_mid_and_keeps_the_outbound_gates(self):
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        mirrored = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        self.assertTrue(return_is_mirrored(np.concatenate([mirrored, [0.48]])))
+        varied = resample_return_gates(
+            mirrored, np.random.default_rng(5), n_per_row=8, free_mid_time=True,
+        )
+        self.assertEqual(varied.shape[1], space.dim + N_FREE_GATES + 1)
+        self.assertGreaterEqual(len(varied), 4)
+        for row in varied:
+            np.testing.assert_allclose(row[:space.dim + 4], mirrored[:space.dim + 4])
+            self.assertGreaterEqual(float(row[-1]), 0.35)
+            self.assertLess(float(row[-1]), 0.65)
+            self.assertTrue(_admissible(_unpack(space, row)))
+        self.assertGreater(float(np.ptp(varied[:, -1])), 0.02)
+        plain = resample_return_gates(mirrored, np.random.default_rng(5), n_per_row=2)
+        self.assertEqual(plain.shape[1], space.dim + N_FREE_GATES)
+
     def test_resample_return_accepts_a_legacy_four_gate_row(self):
         space = DesignSpace()
         outbound = np.array([0.02, -0.01, 0.01, 0.005])
