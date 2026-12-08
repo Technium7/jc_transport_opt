@@ -16,7 +16,14 @@ from ion_npe.design import (
     expand_free_gates,
     within_transport_caps,
 )
-from ion_npe.trajectory import controls_stay_ordered, height_within_cap, s_of_tau, time_gate_samples
+from ion_npe.trajectory import (
+    T_MID_MAX,
+    T_MID_MIN,
+    controls_stay_ordered,
+    height_within_cap,
+    s_of_tau,
+    time_gate_samples,
+)
 
 from .layout import GATE_LIMIT, JOINT_DIM, pad_legacy_joint_rows
 
@@ -25,12 +32,19 @@ def joint_is_admissible(row, limit=GATE_LIMIT):
     """Geometry caps, a non-folding control polygon, and a monotone waveform."""
     values = np.asarray(row, dtype=float).reshape(-1)
     space = DesignSpace()
+    t_mid = 0.5
+    if values.size == space.dim + N_FREE_GATES + 1 and T_MID_MIN - 1e-8 <= float(values[-1]) <= T_MID_MAX + 1e-8:
+        t_mid = float(values[-1])
+        values = values[:-1]
     if values.size != space.dim + N_FREE_GATES:
         values = pad_legacy_joint_rows(values)[0]
     if values.size != space.dim + N_FREE_GATES:
         raise ValueError("expected a {}-parameter joint vector".format(JOINT_DIM))
     design = space.unpack(values[:space.dim])
     design.gate_offsets = expand_free_gates(values[-N_FREE_GATES:])
+    design.t_mid = t_mid
+    if not T_MID_MIN - 1e-9 <= float(design.t_mid) <= T_MID_MAX + 1e-9:
+        return False
     if not (
         within_transport_caps(design)
         and controls_stay_ordered(design)
@@ -109,11 +123,11 @@ def _waveform_ok(design, limit, gap=0.015):
         return False
     if np.any(np.abs(offsets) > float(limit) + 1e-12):
         return False
-    _knots, samples = time_gate_samples(design.curves, n_gates, offsets)
+    _knots, samples = time_gate_samples(design.curves, n_gates, offsets, design.t_mid)
     if np.any(np.diff(samples) < float(gap)):
         return False
     tau = np.linspace(0.0, 1.0, 241)
-    distance = s_of_tau(tau, design.curves, n_gates, offsets)
+    distance = s_of_tau(tau, design.curves, n_gates, offsets, design.t_mid)
     if distance[0] < -1e-6 or distance[-1] > 1.0 + 1e-6:
         return False
     return bool(np.all(np.diff(distance) >= -1e-8))

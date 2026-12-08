@@ -353,6 +353,7 @@ def _cmd_field_cem(args):
         audit_candidates_per_group=args.audit_candidates_per_group,
         fix_height=args.fix_height,
         height_cap_m=None if args.height_cap_um is None else args.height_cap_um * 1e-6,
+        free_mid_time=args.free_mid_time,
         init_weights=init,
         iterations=args.iterations,
         n_screen=args.screen,
@@ -839,6 +840,11 @@ def main(argv=None):
     field_cem.add_argument(
         "--fix-height", action="store_true",
         help="hold the seven path-height controls at 50 um and optimize the junction, bend radius, and waveform",
+    )
+    field_cem.add_argument(
+        "--free-mid-time", action="store_true",
+        help="add t_mid in [0.35, 0.65] so the center gate can leave half the transport time; "
+        "it stays at the junction crossing. Off by default, which keeps the 24-parameter vector",
     )
     field_cem.add_argument(
         "--height-cap-um", type=float, default=None,

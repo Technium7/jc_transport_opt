@@ -55,11 +55,11 @@ class ResidualBlock(nn.Module):
 class StructuredTransformer(nn.Module):
     """Pre-norm transformer over junction, trajectory, waveform, and field tokens."""
 
-    def __init__(self, d_model=64, n_layers=2, n_heads=4, ff=128, dropout=0.1):
+    def __init__(self, d_model=64, n_layers=2, n_heads=4, ff=128, dropout=0.1, free_mid_time=False):
         super().__init__()
         if int(d_model) % int(n_heads) != 0:
             raise ValueError("embedding dimension must be divisible by the number of heads")
-        self.tokens = joint_tokens()
+        self.tokens = joint_tokens(free_mid_time=free_mid_time)
         self.out_dim = int(d_model)
         n_param = len(self.tokens)
         self.value = nn.Linear(1, self.out_dim)

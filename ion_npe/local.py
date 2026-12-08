@@ -29,9 +29,12 @@ def blocks(dim):
     """Index groups of a joint vector: junction, trajectory, waveform."""
     if dim <= N_FREE_GATES + 8:
         raise ValueError("joint vector is too short")
+    n_wave = N_FREE_GATES
+    if int(dim) == DesignSpace().dim + N_FREE_GATES + 1:
+        n_wave = N_FREE_GATES + 1
     junction = np.arange(0, 8)
-    waveform = np.arange(dim - N_FREE_GATES, dim)
-    trajectory = np.arange(8, dim - N_FREE_GATES)
+    waveform = np.arange(dim - n_wave, dim)
+    trajectory = np.arange(8, dim - n_wave)
     return {
         "junction": junction,
         "trajectory": trajectory,

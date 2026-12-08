@@ -165,6 +165,36 @@ class JointSearchTests(unittest.TestCase):
             np.testing.assert_allclose(drawn[z_index], ION_HEIGHT + 0.08)
             np.testing.assert_allclose(drawn[:9], row[:9])
 
+    def test_free_mid_time_is_opt_in_and_grows_the_joint_vector(self):
+        from ion_npe.surrogate.layout import joint_dim, joint_tokens
+
+        space = DesignSpace()
+        lower, upper = _bounds(space)
+        self.assertEqual(len(lower), space.dim + N_FREE_GATES)
+        self.assertEqual(joint_dim(), space.dim + N_FREE_GATES)
+        self.assertEqual(len(joint_tokens()), space.dim + N_FREE_GATES)
+        wide_lo, wide_hi = _bounds(space, free_mid_time=True)
+        self.assertEqual(len(wide_lo), space.dim + N_FREE_GATES + 1)
+        self.assertEqual(joint_dim(free_mid_time=True), len(wide_lo))
+        self.assertAlmostEqual(float(wide_lo[-1]), 0.35)
+        self.assertAlmostEqual(float(wide_hi[-1]), 0.65)
+        self.assertEqual(joint_tokens(free_mid_time=True)[-1].name, "t_mid")
+        nine = np.concatenate([
+            space.nominal(),
+            [0.01, 0.02, 0.03, 0.04, 0.0, -0.04, -0.03, -0.02, -0.01],
+        ])
+        dropped = project_joint_row(nine)
+        self.assertEqual(dropped.size, space.dim + N_FREE_GATES)
+        self.assertAlmostEqual(float(dropped[-1]), -0.01)
+        row = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES), [0.48]])
+        kept = project_joint_row(row)
+        self.assertEqual(kept.size, row.size)
+        self.assertAlmostEqual(float(kept[-1]), 0.48)
+        design = _unpack(space, kept)
+        self.assertAlmostEqual(design.t_mid, 0.48)
+        self.assertEqual(float(design.gate_offsets[4]), 0.0)
+        self.assertTrue(_admissible(design))
+
 
 if __name__ == "__main__":
     unittest.main()

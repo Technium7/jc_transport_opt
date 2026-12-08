@@ -11,7 +11,8 @@ Order, matching ``DesignSpace.pack`` plus eight waveform gates:
 are equal steps of inbound arc length. ``h0_z`` is the first station after
 the fixed 50 um start, and ``h6_z`` is the crossing. Gate positions are the
 nominal normalized times of the eight stored spline gates; the center gate
-stays at mid-path.
+stays at mid-path. ``free_mid_time`` appends ``t_mid`` and makes the vector
+25 parameters. The default remains 24.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ from ion_npe.design import (
     N_TIME_GATES,
 )
 from ion_npe.model import LOG_FLOOR
-from ion_npe.trajectory import height_fractions
+from ion_npe.trajectory import T_MID_MAX, T_MID_MIN, height_fractions
 
 # Same limit as ion_npe.joint.GATE_LIMIT. Kept here so this module does not
 # import the simulator or the electrode package.
@@ -52,25 +53,32 @@ class TokenSpec:
     position: float
 
 
-def legal_bounds():
-    """Physical box of one joint vector, shape ``(24,)`` each."""
+def legal_bounds(free_mid_time=False):
+    """Physical box of one joint vector, shape ``(24,)`` or ``(25,)``."""
     space = DesignSpace()
     lower = np.concatenate([space.lower, np.full(N_FREE_GATES, -GATE_LIMIT)])
     upper = np.concatenate([space.upper, np.full(N_FREE_GATES, GATE_LIMIT)])
+    if free_mid_time:
+        lower = np.concatenate([lower, [T_MID_MIN]])
+        upper = np.concatenate([upper, [T_MID_MAX]])
     return lower.astype(np.float64), upper.astype(np.float64)
 
 
-def joint_dim():
-    return int(DesignSpace().dim + N_FREE_GATES)
+def joint_dim(free_mid_time=False):
+    extra = 1 if free_mid_time else 0
+    return int(DesignSpace().dim + N_FREE_GATES + extra)
 
 
 JOINT_DIM = int(DesignSpace().dim + N_FREE_GATES)
 LEGACY_JOINT_DIM = int(DesignSpace().dim + N_OUTBOUND_GATES)
 
 
-def joint_names():
+def joint_names(free_mid_time=False):
     space = DesignSpace()
-    return tuple(space.names) + tuple("g{}".format(i) for i in range(N_FREE_GATES))
+    names = tuple(space.names) + tuple("g{}".format(i) for i in range(N_FREE_GATES))
+    if free_mid_time:
+        names = names + ("t_mid",)
+    return names
 
 
 def height_positions():
@@ -95,7 +103,7 @@ def pad_legacy_joint_rows(rows):
     rows = np.asarray(rows, dtype=np.float64)
     if rows.ndim == 1:
         rows = rows.reshape(1, -1)
-    if rows.shape[1] == JOINT_DIM:
+    if rows.shape[1] in (JOINT_DIM, JOINT_DIM + 1):
         return rows
     space_dim = DesignSpace().dim
     if rows.shape[1] == LEGACY_JOINT_DIM:
@@ -125,10 +133,10 @@ def pad_legacy_bounds(lower, upper):
     )
 
 
-def joint_tokens():
+def joint_tokens(free_mid_time=False):
     """One token per joint coordinate, in vector order."""
-    names = joint_names()
-    if len(names) != joint_dim():
+    names = joint_names(free_mid_time=free_mid_time)
+    if len(names) != joint_dim(free_mid_time=free_mid_time):
         raise RuntimeError("joint names and dimension disagree")
     heights = height_positions()
     gates = gate_positions()
@@ -146,6 +154,9 @@ def joint_tokens():
             group = GROUP_TRAJECTORY
             position = float(heights[n_height])
             n_height += 1
+        elif name == "t_mid":
+            group = GROUP_WAVEFORM
+            position = 0.5
         else:
             group = GROUP_WAVEFORM
             position = float(gates[n_gate])

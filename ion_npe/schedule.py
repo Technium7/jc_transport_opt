@@ -20,18 +20,18 @@ from .train import train_predictor
 from .trajectory import one_sided_time_gates, s_of_tau, time_gate_samples
 
 
-def schedule_is_admissible(offsets, curves, n_gates, limit=0.10, gap=0.015):
+def schedule_is_admissible(offsets, curves, n_gates, limit=0.10, gap=0.015, t_mid=0.5):
     """Interior gates stay near the nominal waveform and the ion never reverses."""
     offsets = np.asarray(offsets, dtype=float).reshape(-1)
     if offsets.size != int(n_gates) - 1:
         return False
     if np.any(np.abs(offsets) > float(limit) + 1e-12):
         return False
-    _knots, samples = time_gate_samples(curves, n_gates, offsets)
+    _knots, samples = time_gate_samples(curves, n_gates, offsets, t_mid)
     if np.any(np.diff(samples) < float(gap)):
         return False
     tau = np.linspace(0.0, 1.0, 241)
-    distance = s_of_tau(tau, curves, n_gates, offsets)
+    distance = s_of_tau(tau, curves, n_gates, offsets, t_mid)
     if distance[0] < -1e-6 or distance[-1] > 1.0 + 1e-6:
         return False
     return bool(np.all(np.diff(distance) >= -1e-8))
