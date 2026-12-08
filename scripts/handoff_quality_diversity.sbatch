@@ -25,8 +25,13 @@ export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:-outputs/gateway_gaussian}"
 handoff_start_seed="${HANDOFF_START_SEED:-1400}"
 handoff_seed_count="${HANDOFF_SEED_COUNT:-24}"
+gate_args=()
+if [[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]]; then
+  gate_args+=(--no-eligibility-gate)
+fi
 
 "${PYTHON}" -u scripts/rank_discovery_regions.py \
   --archive "${workflow_root}/discovery/joint.npz" \
   --out "${workflow_root}/handoff" \
-  --start-seed "${handoff_start_seed}" --count "${handoff_seed_count}" --workers 16
+  --start-seed "${handoff_start_seed}" --count "${handoff_seed_count}" --workers 16 \
+  "${gate_args[@]}"

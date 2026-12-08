@@ -1,4 +1,9 @@
-"""Rank audit-accepted discovery regions on one shared fresh seed panel."""
+"""Rank discovery regions on one shared fresh seed panel.
+
+By default a region qualifies only when it has a complete, finite, and
+audit-eligible row. ``--no-eligibility-gate`` ranks every region by its best
+complete finite row instead. The fresh-seed panel is unchanged either way.
+"""
 
 import sys
 from pathlib import Path
@@ -37,7 +42,7 @@ def _simulate_block(task):
     return design, seeds, result["quanta"]
 
 
-def rank_regions(archive_path, out, start_seed=1400, count=24, workers=1):
+def rank_regions(archive_path, out, start_seed=1400, count=24, workers=1, require_eligible=True):
     archive_path = Path(archive_path)
     out = Path(out)
     if int(count) < 2 or int(start_seed) < 0 or int(workers) < 1:
@@ -68,14 +73,17 @@ def rank_regions(archive_path, out, start_seed=1400, count=24, workers=1):
     labels = np.asarray([_region(item) for item in origin], dtype=object)
     states = []
     for name in sorted({item for item in labels if item is not None}):
-        members = np.flatnonzero(
-            (labels == name) & complete & eligible & np.isfinite(totals)
-        )
+        mask = (labels == name) & complete & np.isfinite(totals)
+        if require_eligible:
+            mask = mask & eligible
+        members = np.flatnonzero(mask)
         if len(members):
             index = int(members[np.argmin(totals[members])])
             states.append((str(name), index, rows[index], float(totals[index])))
     if not states:
-        raise ValueError("no audit-accepted discovery regions are available")
+        if require_eligible:
+            raise ValueError("no audit-accepted discovery regions are available")
+        raise ValueError("no complete discovery regions are available")
     settings = simulation_settings(dict(
         noise_std_Vm=fields, speed_m_s=speed, voltage_update_s=update, heating=heating,
         diabatic=diabatic,
@@ -121,9 +129,14 @@ def main():
     parser.add_argument("--start-seed", type=int, default=1400)
     parser.add_argument("--count", type=int, default=24)
     parser.add_argument("--workers", type=int, default=int(os.environ.get("SLURM_CPUS_PER_TASK", 1)))
+    parser.add_argument(
+        "--no-eligibility-gate", action="store_true",
+        help="rank each region by its best complete finite row, ignoring incumbent_eligible",
+    )
     args = parser.parse_args()
     print(json.dumps(rank_regions(
         args.archive, args.out, args.start_seed, args.count, args.workers,
+        require_eligible=not args.no_eligibility_gate,
     ), indent=2))
 
 
