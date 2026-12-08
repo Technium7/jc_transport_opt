@@ -191,6 +191,38 @@ class TrajectoryTests(unittest.TestCase):
         ratio = float(np.nanmax(fast)) / max(float(np.nanmax(slow)), 1e-12)
         self.assertGreater(ratio, 10.0)
 
+    def test_uniform_knots_stay_the_default_and_a_free_mid_time_stays_on_the_crossing(self):
+        from ion_npe.constants import L_SCALE
+        from ion_npe.trajectory import (
+            T_MID_DEFAULT,
+            crossing_arc_fraction,
+            dynamics_grid,
+            waveform_knots,
+        )
+
+        design = DesignSpace().nominal_design()
+        uniform = waveform_knots(design.n_time_gates, T_MID_DEFAULT)
+        np.testing.assert_allclose(uniform, np.linspace(0.0, 1.0, design.n_time_gates + 1))
+        self.assertAlmostEqual(crossing_arc_fraction(design), 0.5, places=12)
+        design.cross_s = 0.25
+        self.assertAlmostEqual(crossing_arc_fraction(design), 0.5, places=12)
+        design.t_mid = 0.42
+        knots, samples = time_gate_samples(
+            design.curves, design.n_time_gates, design.gate_offsets, design.t_mid,
+        )
+        self.assertAlmostEqual(float(knots[5]), 0.42)
+        self.assertAlmostEqual(float(samples[5]), 0.5)
+        np.testing.assert_allclose(np.diff(knots[:6]), np.full(5, 0.42 / 5.0))
+        np.testing.assert_allclose(np.diff(knots[5:]), np.full(5, 0.58 / 5.0))
+        distance = s_of_tau(
+            np.array([0.42]), design.curves, design.n_time_gates, design.gate_offsets, design.t_mid,
+        )
+        self.assertAlmostEqual(float(distance[0]), 0.5, places=8)
+        grid = dynamics_grid(design, 50.0, L_SCALE, 1e-9)
+        index = int(np.argmin(np.abs(grid["tau"] - 0.42)))
+        crossing = design.cross_s * MIRROR_HAT
+        self.assertLess(np.linalg.norm(grid["xyz"][index, :2] - crossing) * L_SCALE * 1e6, 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

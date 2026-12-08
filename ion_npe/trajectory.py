@@ -13,7 +13,7 @@ import numpy as np
 from scipy.interpolate import BSpline, CubicSpline
 
 from .constants import HEIGHT_CAP_M, ION_HEIGHT, L_SCALE
-from .design import N_HEIGHT, N_OUTBOUND_GATES, N_RETURN_GATES, TransportDesign
+from .design import N_HEIGHT, N_OUTBOUND_GATES, N_RETURN_GATES, N_TIME_GATES, TransportDesign
 
 
 def generate_knot_vector(num_ctrlpts, degree=3):
@@ -166,20 +166,63 @@ def _eval_spline_1d(coeffs, times, dt):
     return values
 
 
-def time_gate_samples(curves, n_gates=10, gate_offsets=None):
+# The mirrored return puts the junction crossing at half the round-trip
+# parameter length. A free mid time may move the gate's clock time, but the
+# sample stays on this arc fraction.
+CROSSING_ARC_FRACTION = 0.5
+T_MID_DEFAULT = 0.5
+T_MID_MIN = 0.35
+T_MID_MAX = 0.65
+
+
+def crossing_arc_fraction(design):
+    """Arc-length fraction of the junction crossing on one round trip.
+
+    The outbound half is the inbound path and the return is its reflection,
+    so the crossing is half the parameter length even when the arm and the
+    bend have different lengths. The fraction is of that parameter, which is
+    also the 3D arc length when the height is constant.
+    """
+    inbound, _ctrl = make_inbound(design)
+    total = 2.0 * inbound.length
+    if total <= 0.0:
+        raise ValueError("transport path has zero length")
+    return float(inbound.length / total)
+
+
+def waveform_knots(n_gates=10, t_mid=T_MID_DEFAULT):
+    """Normalized times of the waveform knots, including both ends.
+
+    The default is uniform. A mid time other than one half spaces ``g0``–``g3``
+    evenly on ``[0, t_mid]`` and ``g4``–``g7`` evenly on ``[t_mid, 1]``. The
+    center knot is ``t_mid``. Other gate counts stay uniform.
+    """
+    n_gates = int(n_gates)
+    t_mid = float(T_MID_DEFAULT if t_mid is None else t_mid)
+    if n_gates != N_TIME_GATES or abs(t_mid - T_MID_DEFAULT) <= 1e-15:
+        return np.linspace(0.0, 1.0, n_gates + 1)
+    if not 0.0 < t_mid < 1.0:
+        raise ValueError("mid-gate time must lie strictly between 0 and 1")
+    outbound = np.linspace(0.0, t_mid, N_OUTBOUND_GATES + 2)
+    returning = np.linspace(t_mid, 1.0, N_RETURN_GATES + 2)
+    return np.concatenate([outbound, returning[1:]])
+
+
+def time_gate_samples(curves, n_gates=10, gate_offsets=None, t_mid=T_MID_DEFAULT, crossing_fraction=None):
     """Arc-fraction samples of the transport waveform, including the fixed ends.
 
     ``gate_offsets`` moves the interior samples, the same freedom as the
     intermediate gates in the straight-line transport search. The ends stay
     at 0 and 1. The spline leaves and arrives at rest with zero acceleration,
     and acceleration is continuous at every interior gate. The interior gates
-    are equally spaced and one sits at mid-path. A
-    symmetric waveform uses the five gates from the start through that center.
-    The center offset stays at zero, and the gates after it mirror the first
-    four.
+    are equally spaced and one sits at mid-path unless ``t_mid`` moves that
+    center time. A symmetric waveform uses the five gates from the start
+    through that center. The center offset stays at zero, and the gates after
+    it mirror the first four. When the center time moves, its sample stays at
+    the junction crossing instead of following the nominal profile.
     """
     a, b = curves
-    knots = np.linspace(0.0, 1.0, int(n_gates) + 1)
+    knots = waveform_knots(n_gates, t_mid)
     samples = np.real(profile_func(knots, a, b)).astype(float).copy()
     if gate_offsets is not None:
         offsets = np.asarray(gate_offsets, dtype=float).reshape(-1)
@@ -190,27 +233,31 @@ def time_gate_samples(curves, n_gates=10, gate_offsets=None):
                 )
             )
         samples[1:-1] = samples[1:-1] + offsets
+    if int(n_gates) == N_TIME_GATES and abs(float(t_mid) - T_MID_DEFAULT) > 1e-12:
+        mid = 1 + N_OUTBOUND_GATES
+        fraction = CROSSING_ARC_FRACTION if crossing_fraction is None else float(crossing_fraction)
+        samples[mid] = fraction
     return knots, samples
 
 
-def one_sided_time_gates(curves, n_gates=10, gate_offsets=None):
+def one_sided_time_gates(curves, n_gates=10, gate_offsets=None, t_mid=T_MID_DEFAULT, crossing_fraction=None):
     """Interior gates on the first half, including the center gate.
 
     Returns ``(tau, arc fraction)``. The last gate is at mid-path. Gates on
     the return half are omitted; use ``interior_time_gates`` when the return
     offsets are independent of the outbound half.
     """
-    knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
+    knots, samples = time_gate_samples(curves, n_gates, gate_offsets, t_mid, crossing_fraction)
     center = 1 + (samples.size - 2) // 2
     return knots[1:center + 1], samples[1:center + 1]
 
 
-def interior_time_gates(curves, n_gates=10, gate_offsets=None):
+def interior_time_gates(curves, n_gates=10, gate_offsets=None, t_mid=T_MID_DEFAULT, crossing_fraction=None):
     """All interior waveform gates: outbound, center, and return.
 
     Returns ``(tau, arc fraction)``. Ends stay at 0 and 1 and are omitted.
     """
-    knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
+    knots, samples = time_gate_samples(curves, n_gates, gate_offsets, t_mid, crossing_fraction)
     return knots[1:-1], samples[1:-1]
 
 
@@ -230,13 +277,16 @@ def interior_time_gate_labels(n_interior):
     return labels
 
 
-def s_of_tau(tau, curves, n_gates=10, gate_offsets=None):
+def s_of_tau(tau, curves, n_gates=10, gate_offsets=None, t_mid=T_MID_DEFAULT, crossing_fraction=None):
     """Arc-length fraction versus tau.
 
     Velocity and acceleration are zero at tau = 0 and tau = 1. Acceleration
-    is continuous at every interior gate.
+    is continuous at every interior gate. ``t_mid`` is the center knot. The
+    default of one half keeps the uniform knots.
     """
-    knots, samples = time_gate_samples(curves, n_gates, gate_offsets)
+    knots, samples = time_gate_samples(
+        curves, n_gates, gate_offsets, t_mid, crossing_fraction,
+    )
     dt = np.diff(knots)
     coeffs = _solve_spline_1d(samples[0], samples[1:], dt)
     return _eval_spline_1d(coeffs, tau, dt)
@@ -437,7 +487,11 @@ def dynamics_grid(design, speed_m_s, l_scale, sim_dt):
     length_m = length_dimless * l_scale
     n_steps = max(int(round(length_m / speed_m_s / sim_dt)), 1)
     tau = np.arange(n_steps + 1) / float(n_steps)
-    s_prof = s_of_tau(tau, design.curves, design.n_time_gates, design.gate_offsets)
+    crossing = float(inbound.length / length_dimless)
+    s_prof = s_of_tau(
+        tau, design.curves, design.n_time_gates, design.gate_offsets,
+        design.t_mid, crossing,
+    )
     xyz = _round_trip_at(inbound, design, s_prof * length_dimless)
     return {
         "xyz": xyz,

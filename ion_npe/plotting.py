@@ -421,7 +421,7 @@ def plot_best_design(design, out, reference=None, total_quanta=None, title=None,
     drawn = _colored_path(ax, xyz[:, :2], speed, 0.0, vmax, lw=2.4)
     fig.colorbar(drawn, cax=cax, label="speed (m/s)")
     _gate_tau, gate_fraction = interior_time_gates(
-        design.curves, design.n_time_gates, design.gate_offsets,
+        design.curves, design.n_time_gates, design.gate_offsets, design.t_mid,
     )
     gate_labels = interior_time_gate_labels(len(gate_fraction))
     gate_distance = gate_fraction * distance[-1]

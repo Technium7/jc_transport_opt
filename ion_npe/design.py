@@ -266,6 +266,7 @@ class TransportDesign:
     arm_handle: float = 0.12
     n_time_gates: int = N_TIME_GATES
     gate_offsets: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    t_mid: float = 0.5
     z_bend: float = ION_HEIGHT
     z_cross: float = ION_HEIGHT
     z_arm: float = ION_HEIGHT
@@ -295,6 +296,9 @@ class TransportDesign:
         if len(self.curves) != 2:
             raise ValueError("curves must be (a, b)")
         self.curves = (float(self.curves[0]), float(self.curves[1]))
+        self.t_mid = float(self.t_mid)
+        if not 0.0 < self.t_mid < 1.0 or not np.isfinite(self.t_mid):
+            raise ValueError("mid-gate time must lie strictly between 0 and 1")
         self.height_z = np.asarray(self.height_z, dtype=float).reshape(-1).copy()
         if self.height_z.size != N_HEIGHT:
             raise ValueError("height_z must have length {}".format(N_HEIGHT))

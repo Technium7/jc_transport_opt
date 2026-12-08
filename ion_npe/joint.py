@@ -9,6 +9,7 @@ trajectory coordinates are the bend radius and the seven height controls.
 ``(a, b)`` stays at ``(3, 1.5)``.
 The waveform coordinates are eight gates: four outbound and four return.
 The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
+``free_mid_time`` appends one coordinate, the center gate's normalized time.
 """
 
 import json
@@ -28,6 +29,7 @@ from .design import (
     free_gate_offsets,
 )
 from .schedule import schedule_is_admissible
+from .trajectory import T_MID_DEFAULT, T_MID_MAX, T_MID_MIN
 from .simulate import (
     force_line,
     heating_line,
@@ -45,9 +47,23 @@ N_GATES = N_SPLINE_GATES
 GATE_LIMIT = 0.10
 
 
-def _bounds(space):
+def _coordinate_names(space, width):
+    """Names of a joint vector. The optional last coordinate is ``t_mid``."""
+    names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
+    width = int(width)
+    if width == len(names) + 1:
+        names.append("t_mid")
+    if width != len(names):
+        raise ValueError("joint width {} does not match {}".format(width, len(names)))
+    return names
+
+
+def _bounds(space, free_mid_time=False):
     lower = np.concatenate([space.lower, np.full(N_FREE_GATES, -GATE_LIMIT)])
     upper = np.concatenate([space.upper, np.full(N_FREE_GATES, GATE_LIMIT)])
+    if free_mid_time:
+        lower = np.concatenate([lower, [T_MID_MIN]])
+        upper = np.concatenate([upper, [T_MID_MAX]])
     return lower, upper
 
 
@@ -60,11 +76,13 @@ def _latin_half(space, lower, upper):
     near the developed design.
     """
     span = upper - lower
-    names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
+    names = _coordinate_names(space, len(lower))
     half = np.empty(len(names))
     for index, name in enumerate(names):
         if name.startswith("g"):
             half[index] = 0.08
+        elif name == "t_mid":
+            half[index] = 0.50 * span[index]
         elif name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
             half[index] = 0.40 * span[index]
         elif name in ("curve_a", "curve_b"):
@@ -78,6 +96,8 @@ def _latin_bounds(space, lower, upper, center=None, scale=1.0):
     """Clip a neighborhood of ``center`` to the legal joint box."""
     if center is None:
         center = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)])
+        if len(lower) == center.size + 1:
+            center = np.concatenate([center, [T_MID_DEFAULT]])
     center = np.asarray(center, dtype=float).reshape(-1)
     half = float(scale) * _latin_half(space, lower, upper)
     lo = np.maximum(center - half, lower)
@@ -88,11 +108,13 @@ def _latin_bounds(space, lower, upper, center=None, scale=1.0):
 
 def _std(space, lower, upper, gate_std):
     span = upper - lower
-    names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)]
+    names = _coordinate_names(space, len(lower))
     std = np.empty(len(names))
     for index, name in enumerate(names):
         if name.startswith("g"):
             std[index] = gate_std
+        elif name == "t_mid":
+            std[index] = 0.15 * span[index]
         elif name == "cross_s" or name.endswith("_z") or name.startswith("z_"):
             std[index] = 0.22 * span[index]
         elif name in ("curve_a", "curve_b"):
@@ -102,14 +124,27 @@ def _std(space, lower, upper, gate_std):
     return std
 
 
+def _has_free_mid_time(values, dim):
+    """A trailing mid time is in ``[0.35, 0.65]``; a ninth gate offset is not."""
+    tail = int(values.size - dim)
+    if tail != N_FREE_GATES + 1:
+        return False
+    last = float(values[-1])
+    return T_MID_MIN - 1e-8 <= last <= T_MID_MAX + 1e-8
+
+
 def project_joint_row(row):
     """Joint search vector: the design, then eight waveform gates.
 
     Legacy rows with four outbound gates are padded by mirroring the return
     half. A nine-gate spline drops the center gate and keeps both sides.
+    A free mid time stays as one extra coordinate after the eight gates.
     """
     values = np.asarray(row, dtype=float).reshape(-1)
     dim = DesignSpace().dim
+    if _has_free_mid_time(values, dim):
+        gates = free_gate_offsets(values[dim:-1])
+        return np.concatenate([values[:dim], gates, [float(values[-1])]])
     n_gate = values.size - dim
     if n_gate not in (N_OUTBOUND_GATES, N_FREE_GATES, N_SPLINE_GATES):
         raise ValueError(
@@ -123,6 +158,11 @@ def project_joint_row(row):
 
 def _unpack(space, row):
     prepared = project_joint_row(row)
+    if prepared.size == space.dim + N_FREE_GATES + 1:
+        design = space.unpack(prepared[:space.dim])
+        design.gate_offsets = expand_free_gates(prepared[space.dim:-1])
+        design.t_mid = float(prepared[-1])
+        return design
     design = space.unpack(prepared[:-N_FREE_GATES])
     design.gate_offsets = expand_free_gates(prepared[-N_FREE_GATES:])
     return design
@@ -131,8 +171,11 @@ def _unpack(space, row):
 def _admissible(design):
     if not design_is_admissible(design):
         return False
+    if not T_MID_MIN - 1e-9 <= float(design.t_mid) <= T_MID_MAX + 1e-9:
+        return False
     return schedule_is_admissible(
-        design.gate_offsets, design.curves, design.n_time_gates, limit=GATE_LIMIT
+        design.gate_offsets, design.curves, design.n_time_gates, limit=GATE_LIMIT,
+        t_mid=design.t_mid,
     )
 
 

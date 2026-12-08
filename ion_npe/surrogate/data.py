@@ -95,17 +95,18 @@ def load_field_data(paths, amplitudes=None):
         if "quanta" not in archive.files or ("rows" not in archive.files and "x" not in archive.files):
             continue
         rows = np.asarray(archive["rows"] if "rows" in archive.files else archive["x"], dtype=np.float64)
-        if rows.ndim == 2 and rows.shape[1] != JOINT_DIM:
+        if rows.ndim == 2 and rows.shape[1] not in (JOINT_DIM, JOINT_DIM + 1):
             try:
                 rows = pad_legacy_joint_rows(rows)
             except ValueError:
                 pass
-        if rows.ndim != 2 or rows.shape[1] != JOINT_DIM:
+        if rows.ndim != 2 or rows.shape[1] not in (JOINT_DIM, JOINT_DIM + 1):
             raise ValueError(
                 "{} has design shape {}. This surrogate expects the current {}-parameter "
-                "joint vector (8 junction, cross_s, 7 heights, 8 gates). "
-                "20-parameter four-gate archives are padded by mirroring the return half.".format(
-                    path, rows.shape, JOINT_DIM
+                "joint vector (8 junction, cross_s, 7 heights, 8 gates), or {} with a "
+                "free mid-gate time. 20-parameter four-gate archives are padded by "
+                "mirroring the return half.".format(
+                    path, rows.shape, JOINT_DIM, JOINT_DIM + 1
                 )
             )
         heating = _as_samples(archive["quanta"], len(rows), path)
@@ -137,9 +138,11 @@ def load_field_data(paths, amplitudes=None):
         sources.append(np.full(int(keep.sum()), str(path), dtype=object))
     if not designs:
         raise ValueError("every design-field pair was invalid; nothing was imputed")
+    design = np.vstack(designs)
     if seen_bounds is not None:
         lower, upper = seen_bounds
-    design = np.vstack(designs)
+    elif design.shape[1] == JOINT_DIM + 1:
+        lower, upper = legal_bounds(free_mid_time=True)
     sigma = np.concatenate(sigmas)
     stacked, valid = _pad_samples(quanta)
     info = {

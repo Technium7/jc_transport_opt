@@ -37,6 +37,7 @@ from .layout import (
     E_REF_DEFAULT,
     JOINT_DIM,
     LEGACY_JOINT_DIM,
+    joint_dim,
     LOG_EPS,
     field_features,
     log_to_quanta,
@@ -78,6 +79,7 @@ class SurrogateConfig:
     lambda_quantile: float = 1.0
     scale_floor: float = 1e-3
     copula: bool = False
+    free_mid_time: bool = False
 
     def __post_init__(self):
         if self.arch not in ("mlp", "transformer"):
@@ -101,9 +103,10 @@ class SurrogateConfig:
 
 def build_encoder(config):
     """The same design-and-field encoder used by the joint and mean models."""
+    width = joint_dim(free_mid_time=bool(config.free_mid_time))
     if config.arch == "mlp":
         return ResidualMLP(
-            JOINT_DIM + 2,
+            width + 2,
             hidden=config.hidden,
             n_blocks=config.n_blocks,
             dropout=config.dropout,
@@ -114,6 +117,7 @@ def build_encoder(config):
         n_heads=config.n_heads,
         ff=config.ff,
         dropout=config.dropout,
+        free_mid_time=bool(config.free_mid_time),
     )
 
 

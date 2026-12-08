@@ -113,6 +113,7 @@ def optimize_at_field(
     audit_candidates_per_group=1,
     fix_height=False,
     height_cap_m=None,
+    free_mid_time=False,
 ):
     """Fit on ``data``, then run ``iterations`` of screening and simulation."""
     out = Path(out)
@@ -208,7 +209,15 @@ def optimize_at_field(
             raise ValueError("search field differs from the archived field")
         if "seeds" in archive and not np.array_equal(archive["seeds"], simulate_kwargs["seeds"]):
             raise ValueError("search seeds differ from the archived panel")
-        rows = pad_legacy_joint_rows(np.asarray(archive["rows"], dtype=float))
+        raw_rows = np.asarray(archive["rows"], dtype=float)
+        free_width = DesignSpace().dim + N_FREE_GATES + 1
+        if free_mid_time and raw_rows.ndim == 2 and raw_rows.shape[1] == free_width:
+            rows = raw_rows
+        elif free_mid_time:
+            rows = pad_legacy_joint_rows(raw_rows)
+            rows = np.concatenate([rows, np.full((len(rows), 1), 0.5)], axis=1)
+        else:
+            rows = pad_legacy_joint_rows(raw_rows)
         quanta = np.asarray(archive["quanta"], dtype=float)
         totals = np.asarray(archive["totals"], dtype=float) if "totals" in archive.files else np.array([
             float(total_heating(item)) if np.isfinite(item).all() else np.nan for item in quanta
@@ -281,7 +290,7 @@ def optimize_at_field(
             "ion height free within {:.4g} um of 50 um".format(cap * 1e6),
             flush=True,
         )
-    lower, upper = _bounds(space)
+    lower, upper = _bounds(space, free_mid_time=free_mid_time)
     height_columns = _height_columns(space)
     pinned = height_columns if fix_height else None
     origin = archived_origin.copy()
@@ -290,6 +299,7 @@ def optimize_at_field(
         if not np.any(eligible & np.isfinite(totals)):
             rows, quanta, totals, origin, complete, eligible = _seed_fixed_height(
                 rows, quanta, totals, origin, complete, eligible, space, simulate_kwargs,
+                free_mid_time=free_mid_time,
             )
         print(
             "ion height fixed at 50 um; {} archived designs are eligible incumbents".format(
@@ -344,7 +354,7 @@ def optimize_at_field(
         else:
             table = all_table
         split = make_split(table, holdout_fields=(), seed=seed + step)
-        config = _config(weights)
+        config = _with_mid_time(_config(weights), rows.shape[1])
         print(
             "training round {}  {} pairs  init {}".format(
                 step, len(table), "checkpoint" if weights else "random"
@@ -368,7 +378,10 @@ def optimize_at_field(
         )
         rank_predictor = predictor
         if ranker == "mean" and not seed_delta:
-            mean_config = _config(mean_weights) if mean_weights else SurrogateConfig(arch="transformer")
+            mean_config = _with_mid_time(
+                _config(mean_weights) if mean_weights else SurrogateConfig(arch="transformer"),
+                rows.shape[1],
+            )
             mean_config.lambda_rank = float(cold_rank_weight)
             mean_config.lambda_reference = float(reference_weight)
             mean_config.cold_quantile = float(cold_quantile)
@@ -414,7 +427,10 @@ def optimize_at_field(
                     epoch=len(rank_predictor.history["train"]), best_score=rank_predictor.best_score,
                 )
         if seed_delta:
-            delta_config = _config(mean_weights) if mean_weights else SurrogateConfig(arch="transformer")
+            delta_config = _with_mid_time(
+                _config(mean_weights) if mean_weights else SurrogateConfig(arch="transformer"),
+                rows.shape[1],
+            )
             print(
                 "training seed-conditioned delta ranker round {}  {} member(s)  init {}".format(
                     step, int(mean_ensemble), "checkpoint" if delta_weights else "random"
@@ -1083,9 +1099,14 @@ def _at_fixed_height(rows, columns, atol=1e-8):
     return np.all(np.isclose(height, ION_HEIGHT, rtol=0.0, atol=atol), axis=1)
 
 
-def _seed_fixed_height(rows, quanta, totals, origin, complete, eligible, space, simulate_kwargs):
+def _seed_fixed_height(
+    rows, quanta, totals, origin, complete, eligible, space, simulate_kwargs, free_mid_time=False,
+):
     """Evaluate the nominal flat-height design so the constrained search has an incumbent."""
-    nominal = project_joint_row(np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)]))
+    nominal = np.concatenate([space.nominal(), np.zeros(N_FREE_GATES)])
+    if free_mid_time:
+        nominal = np.concatenate([nominal, [0.5]])
+    nominal = project_joint_row(nominal)
     if not _admissible(_unpack(space, nominal)):
         raise RuntimeError("nominal fixed-height design is not admissible")
     result = get_farm().simulate("joint", nominal.reshape(1, -1), simulate_kwargs)[0]
@@ -1794,9 +1815,19 @@ def _draw_gateway_gaussian(rng, n, gateways, std, lower, upper, space, scale=1.2
     raise RuntimeError("could not draw {} admissible gateway-Gaussian designs".format(n))
 
 
+def _with_mid_time(config, width):
+    """Turn the extra token on only when the archive carries ``t_mid``."""
+    config.free_mid_time = int(width) == DesignSpace().dim + N_FREE_GATES + 1
+    return config
+
+
 def _local_correlation(space, dimension):
     """Correlation matrix for smooth path-height and gate moves."""
-    names = list(space.names) + ["g{}".format(i) for i in range(int(dimension) - space.dim)]
+    tail = int(dimension) - space.dim
+    if tail == N_FREE_GATES + 1:
+        names = list(space.names) + ["g{}".format(i) for i in range(N_FREE_GATES)] + ["t_mid"]
+    else:
+        names = list(space.names) + ["g{}".format(i) for i in range(tail)]
     correlation = np.eye(len(names))
     for chosen, rho in (
         ([i for i, name in enumerate(names) if name.endswith("_z")], 0.75),
