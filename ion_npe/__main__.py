@@ -154,6 +154,7 @@ def _cmd_collect_joint(args):
         fix_height=args.fix_height,
         limit=args.limit,
         free_mid_time=args.free_mid_time,
+        symmetric_waveform=args.symmetric_waveform,
     )
 
 
@@ -355,6 +356,7 @@ def _cmd_field_cem(args):
         fix_height=args.fix_height,
         height_cap_m=None if args.height_cap_um is None else args.height_cap_um * 1e-6,
         free_mid_time=args.free_mid_time,
+        symmetric_waveform=args.symmetric_waveform,
         init_weights=init,
         iterations=args.iterations,
         n_screen=args.screen,
@@ -475,6 +477,12 @@ def main(argv=None):
         "--free-mid-time", action="store_true",
         help="draw t_mid in [0.35, 0.65] and store the 25-parameter vector; "
         "off by default, which keeps the 24-parameter collection",
+    )
+    collect_joint.add_argument(
+        "--symmetric-waveform", action="store_true",
+        help="set return gates g4-g7 to -outbound[::-1] and do not draw or reuse an independent return; "
+        "off by default, which keeps the 24-parameter independent-return collection. "
+        "Cannot be combined with --free-mid-time",
     )
     collect_joint.set_defaults(func=_cmd_collect_joint)
 
@@ -851,6 +859,11 @@ def main(argv=None):
         "--free-mid-time", action="store_true",
         help="add t_mid in [0.35, 0.65] so the center gate can leave half the transport time; "
         "it stays at the junction crossing. Off by default, which keeps the 24-parameter vector",
+    )
+    field_cem.add_argument(
+        "--symmetric-waveform", action="store_true",
+        help="keep return gates g4-g7 equal to -outbound[::-1] during the search; "
+        "off by default, which leaves the return half free",
     )
     field_cem.add_argument(
         "--height-cap-um", type=float, default=None,
