@@ -9,7 +9,9 @@
 # Prepare keeps at most three regions. It submits a refinement only for each
 # branch file it wrote, and confirmation reads those refine archives.
 # NO_ELIGIBILITY_GATE=1 ranks every region by its best complete row. The
-# default still requires an audit-eligible row. RESUME_HANDOFF=1 reuses an
+# default still requires an audit-eligible row. FREE_MID_TIME=1 draws t_mid
+# in [0.35, 0.65] during collection and passes --free-mid-time once to the
+# search. Off, the vector stays 24-dimensional. RESUME_HANDOFF=1 reuses an
 # existing collect and discovery via SOURCE_WORKFLOW.
 set -euo pipefail
 
@@ -33,6 +35,11 @@ physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diab
 if [[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]]; then
   name_prefix="${name_prefix}-t3"
 fi
+free_mid=()
+if [[ "${FREE_MID_TIME:-}" == 1 ]]; then
+  free_mid=(--free-mid-time)
+  name_prefix="${name_prefix}-mid"
+fi
 
 if [[ "${RESUME_HANDOFF:-}" == 1 ]]; then
   source_workflow="${SOURCE_WORKFLOW:?SOURCE_WORKFLOW is required}"
@@ -53,15 +60,15 @@ if [[ "${RESUME_HANDOFF:-}" == 1 ]]; then
   ln -s "${source_workflow}/collect" "${workflow_root}/collect"
   ln -s "${source_workflow}/discovery" "${workflow_root}/discovery"
   handoff_job=$(sbatch --parsable --job-name="${name_prefix}-hand" \
-    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
     scripts/handoff_quality_diversity.sbatch)
   prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
-    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
     scripts/prepare_50ms_fixed_height.sbatch)
   echo "output ${workflow_root}"
   echo "reused collect ${source_workflow}/collect"
   echo "reused discovery ${source_workflow}/discovery"
-  echo "physics ${physics[*]}"
+  echo "physics ${physics[*]} ${free_mid[*]}"
   echo "eligibility gate $([[ "${NO_ELIGIBILITY_GATE:-}" == 1 ]] && echo off || echo on)"
   echo "fresh panels handoff ${handoff_start}-$((handoff_start + 23)), refinement ${refinement_audit_start}-$((refinement_audit_start + 47)), confirmation ${final_start}-$((final_start + 63))"
   echo "handoff ${handoff_job}"
@@ -103,6 +110,7 @@ collect_job=$(sbatch --parsable --time=16:00:00 --job-name="${name_prefix}-colle
   --n-per-row 1 \
   --seed 200 \
   "${physics[@]}" \
+  "${free_mid[@]}" \
   -o "${workflow_root}/collect")
 
 discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
@@ -128,19 +136,20 @@ discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
   --bridge-discovery-fraction 0.15 \
   --correlated-local --local-scales 0.1 0.2 0.4 --local-fraction 0.65 \
   "${physics[@]}" \
+  "${free_mid[@]}" \
   -o "${workflow_root}/discovery")
 
 handoff_job=$(sbatch --parsable --dependency=afterok:${discovery_job} --job-name="${name_prefix}-hand" \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
   scripts/handoff_quality_diversity.sbatch)
 
 prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
   scripts/prepare_50ms_fixed_height.sbatch)
 
 echo "output ${workflow_root}"
 echo "source ${source_archive}"
-echo "physics ${physics[*]}"
+echo "physics ${physics[*]} ${free_mid[*]}"
 echo "fresh panels discovery ${discovery_audit_start}-$((discovery_audit_start + 71)), handoff ${handoff_start}-$((handoff_start + 23)), refinement ${refinement_audit_start}-$((refinement_audit_start + 47)), confirmation ${final_start}-$((final_start + 63))"
 echo "collection ${collect_job}"
 echo "discovery ${discovery_job}"

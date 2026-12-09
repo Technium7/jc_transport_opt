@@ -304,47 +304,70 @@ def _pin_heights(row, space):
 
 
 def return_is_mirrored(row, atol=1e-12):
-    """True when the stored return gates are ``-outbound[::-1]``."""
+    """True when the stored return gates are ``-outbound[::-1]``.
+
+    A trailing ``t_mid`` is not a gate and is ignored.
+    """
     values = project_joint_row(row)
+    if _has_free_mid_time(values, DesignSpace().dim):
+        values = values[:-1]
     outbound = values[-N_FREE_GATES:-N_RETURN_GATES]
     return bool(np.allclose(values[-N_RETURN_GATES:], -outbound[::-1], atol=atol))
 
 
-def resample_return_gates(rows, rng, n_per_row=1, max_tries=160, fix_height=True):
+def resample_return_gates(
+    rows, rng, n_per_row=1, max_tries=160, fix_height=True, free_mid_time=False,
+):
     """Keep junction, path, and outbound gates; draw independent return gates.
 
     Return offsets are a clipped Gaussian at 0, not the outbound mirror. A
-    source row is skipped when no admissible return draw is found.
+    source row is skipped when no admissible return draw is found. With
+    ``free_mid_time``, each draw also takes ``t_mid`` uniformly from
+    ``[0.35, 0.65]`` and keeps the row only when that waveform is admissible.
+    The default leaves the 24-parameter vector unchanged.
     """
     rows = np.asarray(rows, dtype=float)
     if rows.ndim == 1:
         rows = rows.reshape(1, -1)
     space = DesignSpace()
-    lower, upper = _bounds(space)
-    gate_std = _gaussian_std(lower, upper)[-N_RETURN_GATES:]
+    gate_lower, gate_upper = _bounds(space)
+    gate_std = _gaussian_std(gate_lower, gate_upper)[-N_RETURN_GATES:]
     n_each = max(int(n_per_row), 1)
     cap = max(int(max_tries), 1)
+    width = space.dim + N_FREE_GATES + (1 if free_mid_time else 0)
     drawn = []
     for row in rows:
         base = project_joint_row(row)
+        if _has_free_mid_time(base, space.dim):
+            base = base[:-1]
         if fix_height:
             base = _pin_heights(base, space)
+        if free_mid_time:
+            base = np.concatenate([base, [T_MID_DEFAULT]])
         for _ in range(n_each):
             found = None
             for _try in range(cap):
                 candidate = np.array(base, dtype=float, copy=True)
-                candidate[-N_RETURN_GATES:] = np.clip(
-                    rng.normal(0.0, gate_std),
-                    lower[-N_RETURN_GATES:],
-                    upper[-N_RETURN_GATES:],
-                )
+                if free_mid_time:
+                    candidate[-(N_RETURN_GATES + 1):-1] = np.clip(
+                        rng.normal(0.0, gate_std),
+                        gate_lower[-N_RETURN_GATES:],
+                        gate_upper[-N_RETURN_GATES:],
+                    )
+                    candidate[-1] = float(rng.uniform(T_MID_MIN, T_MID_MAX))
+                else:
+                    candidate[-N_RETURN_GATES:] = np.clip(
+                        rng.normal(0.0, gate_std),
+                        gate_lower[-N_RETURN_GATES:],
+                        gate_upper[-N_RETURN_GATES:],
+                    )
                 if _admissible(_unpack(space, candidate)):
                     found = candidate
                     break
             if found is not None:
                 drawn.append(found)
     if not drawn:
-        return np.zeros((0, space.dim + N_FREE_GATES))
+        return np.zeros((0, width))
     return np.vstack(drawn)
 
 
@@ -442,11 +465,14 @@ def collect_independent_return(
     simulate_kwargs=None,
     fix_height=True,
     limit=None,
+    free_mid_time=False,
 ):
-    """Simulate independent return gates on existing 100 m/s geometries.
+    """Simulate independent return gates on existing geometries.
 
     Included archives are kept as-is. Each source row is padded from 20-D if
     needed, then ``g4``…``g7`` are redrawn independently of the outbound half.
+    ``free_mid_time`` appends ``t_mid`` drawn from ``[0.35, 0.65]``. Off, the
+    stored vector stays 24-dimensional and the center gate stays at half time.
     """
     from .farm import get_farm, width_for
 
@@ -484,6 +510,7 @@ def collect_independent_return(
         source_rows = source_rows[: max(int(limit), 0)]
     pending = resample_return_gates(
         source_rows, rng, n_per_row=n_per_row, fix_height=fix_height,
+        free_mid_time=free_mid_time,
     )
     pending = [row for row in pending if _row_key(row) not in seen]
     for row in pending:
@@ -548,6 +575,7 @@ def collect_independent_return(
         "noise_std_Vm": float(kwargs["noise_std_Vm"]),
         "diabatic": bool(kwargs["diabatic"]),
         "fix_height": bool(fix_height),
+        "free_mid_time": bool(free_mid_time),
         "best_total": float(np.min(totals_arr[finite])),
         "median_total": float(np.median(totals_arr[finite])),
         "p90_total": float(np.percentile(totals_arr[finite], 90)),
@@ -556,11 +584,16 @@ def collect_independent_return(
     log_path = out.with_suffix(".json")
     log_path.write_text(json.dumps(summary, indent=2))
     sidecar = out.parent / "waveform.json"
+    joint_dim = int(space.dim + N_FREE_GATES + (1 if free_mid_time else 0))
+    gate_note = "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored"
+    if free_mid_time:
+        gate_note += "; t_mid drawn uniformly in [0.35, 0.65]"
     sidecar.write_text(json.dumps({
         "waveform": "asymmetric",
-        "encoding": "independent-return-24d",
-        "gates": "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored",
-        "joint_dim": int(space.dim + N_FREE_GATES),
+        "encoding": "independent-return-{}d".format(joint_dim),
+        "gates": gate_note,
+        "joint_dim": joint_dim,
+        "free_mid_time": bool(free_mid_time),
         "speed_m_s": float(kwargs["speed_m_s"]),
         "diabatic": bool(kwargs["diabatic"]),
         "fix_height": bool(fix_height),
