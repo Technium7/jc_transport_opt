@@ -7,6 +7,7 @@ per-field archive.
 """
 
 import csv
+import inspect
 import json
 from pathlib import Path
 
@@ -26,6 +27,8 @@ from ion_npe.joint import (
     _std,
     _unpack,
     project_joint_row,
+    return_is_mirrored,
+    symmetric_waveform_scope,
 )
 from ion_npe.plotting import plot_best_design, plot_trajectory
 from ion_npe.simulate import simulation_settings, total_heating
@@ -43,6 +46,17 @@ from ion_npe.surrogate.train import (
 )
 
 
+def _holding_symmetric_waveform(fn):
+    """Apply ``symmetric_waveform`` for the whole search, then reset it."""
+    def wrapped(*args, **kwargs):
+        bound = inspect.signature(fn).bind_partial(*args, **kwargs)
+        enabled = bool(bound.arguments.get("symmetric_waveform", False))
+        with symmetric_waveform_scope(enabled):
+            return fn(*args, **kwargs)
+    return wrapped
+
+
+@_holding_symmetric_waveform
 def optimize_at_field(
     out,
     data,
@@ -114,8 +128,11 @@ def optimize_at_field(
     fix_height=False,
     height_cap_m=None,
     free_mid_time=False,
+    symmetric_waveform=False,
 ):
     """Fit on ``data``, then run ``iterations`` of screening and simulation."""
+    if symmetric_waveform and free_mid_time:
+        raise ValueError("symmetric waveform keeps the mid gate at half the transport time")
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if acquisition not in (None, "nn", "thompson", "ts-then-nn", "hybrid") or ts_rounds < 0:
@@ -218,6 +235,17 @@ def optimize_at_field(
             rows = np.concatenate([rows, np.full((len(rows), 1), 0.5)], axis=1)
         else:
             rows = pad_legacy_joint_rows(raw_rows)
+        if symmetric_waveform:
+            broken = int(sum(not return_is_mirrored(row) for row in rows))
+            if broken:
+                raise ValueError(
+                    "symmetric waveform search needs a mirrored archive; "
+                    "{} of {} rows have an independent return".format(broken, len(rows))
+                )
+            print(
+                "symmetric waveform: return gates mirror the outbound gates",
+                flush=True,
+            )
         quanta = np.asarray(archive["quanta"], dtype=float)
         totals = np.asarray(archive["totals"], dtype=float) if "totals" in archive.files else np.array([
             float(total_heating(item)) if np.isfinite(item).all() else np.nan for item in quanta

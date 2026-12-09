@@ -6,9 +6,10 @@ import numpy as np
 
 from ion_npe.design import DesignSpace, N_OUTBOUND_GATES, expand_free_gates
 from ion_npe.joint import (
-    N_FREE_GATES, N_GATES, _admissible, _bounds, _draw_gaussian, _field_seed, _gaussian_std,
+    N_FREE_GATES, N_GATES, _admissible, _bounds, _draw, _draw_gaussian, _field_seed, _gaussian_std,
     _latin_bounds, _pin_heights, _range_mean, _pick_lowest, _unpack, project_joint_row,
-    resample_heights, resample_return_gates, return_is_mirrored,
+    resample_heights, resample_return_gates, resample_symmetric_gates, return_is_mirrored,
+    symmetric_waveform_scope,
 )
 
 
@@ -135,6 +136,68 @@ class JointSearchTests(unittest.TestCase):
         self.assertGreater(float(np.ptp(varied[:, -1])), 0.02)
         plain = resample_return_gates(mirrored, np.random.default_rng(5), n_per_row=2)
         self.assertEqual(plain.shape[1], space.dim + N_FREE_GATES)
+
+    def test_symmetric_collection_discards_an_independent_return(self):
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        independent = np.concatenate([
+            space.nominal(), outbound, np.array([0.08, -0.02, 0.03, -0.04]),
+        ])
+        self.assertFalse(return_is_mirrored(independent))
+        restored = resample_symmetric_gates(independent)
+        self.assertEqual(restored.shape, (1, space.dim + N_FREE_GATES))
+        np.testing.assert_allclose(restored[0, :space.dim + 4], independent[:space.dim + 4])
+        np.testing.assert_allclose(restored[0, -4:], -outbound[::-1])
+        self.assertTrue(return_is_mirrored(restored[0]))
+        self.assertFalse(np.allclose(restored[0, -4:], independent[-4:]))
+        legacy = np.concatenate([space.nominal(), outbound])
+        from_legacy = resample_symmetric_gates(legacy)
+        np.testing.assert_allclose(from_legacy, restored)
+        self.assertTrue(_admissible(_unpack(space, restored[0])))
+
+    def test_symmetric_scope_mirrors_a_search_draw_and_resets(self):
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        independent = np.concatenate([
+            space.nominal(), outbound, np.array([0.08, -0.02, 0.03, -0.04]),
+        ])
+        untouched = project_joint_row(independent)
+        self.assertFalse(return_is_mirrored(untouched))
+        lower, upper = _bounds(space)
+        center = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        with symmetric_waveform_scope(True):
+            proposed = project_joint_row(independent)
+            self.assertTrue(return_is_mirrored(proposed))
+            drawn = _draw(
+                np.random.default_rng(0), 6, center,
+                np.full(center.size, 0.02), lower, upper, space,
+            )
+        self.assertTrue(all(return_is_mirrored(row) for row in drawn))
+        self.assertFalse(return_is_mirrored(project_joint_row(independent)))
+
+    def test_symmetric_waveform_rejects_a_free_mid_time(self):
+        from ion_npe.surrogate.search import optimize_at_field
+        with self.assertRaises(ValueError):
+            optimize_at_field(
+                "unused", "unused", symmetric_waveform=True, free_mid_time=True,
+            )
+
+    def test_symmetric_collection_rejects_a_free_mid_time(self):
+        import tempfile
+        from pathlib import Path
+        from ion_npe.joint import collect_independent_return
+
+        space = DesignSpace()
+        outbound = np.array([0.02, -0.01, 0.01, 0.005])
+        row = project_joint_row(np.concatenate([space.nominal(), outbound]))
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.npz"
+            np.savez(source, rows=row.reshape(1, -1))
+            with self.assertRaises(ValueError):
+                collect_independent_return(
+                    Path(tmp) / "out.npz", source,
+                    symmetric_waveform=True, free_mid_time=True, limit=1,
+                )
 
     def test_resample_return_accepts_a_legacy_four_gate_row(self):
         space = DesignSpace()

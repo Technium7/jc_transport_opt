@@ -51,9 +51,17 @@ if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
 fi
 
 physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
+if [[ "${FREE_MID_TIME:-}" == 1 && "${SYMMETRIC_WAVEFORM:-}" == 1 ]]; then
+  echo "FREE_MID_TIME and SYMMETRIC_WAVEFORM cannot both be set" >&2
+  exit 2
+fi
 if [[ "${FREE_MID_TIME:-}" == 1 ]]; then
   physics+=(--free-mid-time)
   name_prefix="${name_prefix}-mid"
+fi
+if [[ "${SYMMETRIC_WAVEFORM:-}" == 1 ]]; then
+  physics+=(--symmetric-waveform)
+  name_prefix="${name_prefix}-sym"
 fi
 refinement_jobs=()
 for path in "${branches[@]}"; do

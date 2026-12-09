@@ -12,7 +12,9 @@ The center gate stays at 0. A legacy four-gate row is expanded by mirroring.
 ``free_mid_time`` appends one coordinate, the center gate's normalized time.
 """
 
+import contextvars
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
@@ -133,12 +135,30 @@ def _has_free_mid_time(values, dim):
     return T_MID_MIN - 1e-8 <= last <= T_MID_MAX + 1e-8
 
 
-def project_joint_row(row):
+_symmetric_waveform = contextvars.ContextVar("ion_npe_symmetric_waveform", default=False)
+
+
+@contextmanager
+def symmetric_waveform_scope(enabled=True):
+    """Force every projected joint row to mirror its return gates.
+
+    Off, ``project_joint_row`` keeps an independent return. The scope is the
+    search-time switch for ``--symmetric-waveform`` and resets on exit.
+    """
+    token = _symmetric_waveform.set(bool(enabled))
+    try:
+        yield
+    finally:
+        _symmetric_waveform.reset(token)
+
+
+def _project_joint_row(row):
     """Joint search vector: the design, then eight waveform gates.
 
     Legacy rows with four outbound gates are padded by mirroring the return
     half. A nine-gate spline drops the center gate and keeps both sides.
     A free mid time stays as one extra coordinate after the eight gates.
+    This projection does not apply the symmetric-waveform scope.
     """
     values = np.asarray(row, dtype=float).reshape(-1)
     dim = DesignSpace().dim
@@ -154,6 +174,25 @@ def project_joint_row(row):
         )
     gates = free_gate_offsets(values[dim:])
     return np.concatenate([values[:dim], gates])
+
+
+def _force_mirror(values):
+    """Set ``g4``–``g7`` to ``-g0``–``g3`` reversed. The mid gate stays at 0.5."""
+    values = np.asarray(values, dtype=float).copy()
+    dim = DesignSpace().dim
+    if _has_free_mid_time(values, dim) or values.size != dim + N_FREE_GATES:
+        raise ValueError("a symmetric waveform keeps the mid gate at half the transport time")
+    outbound = values[-N_FREE_GATES:-N_RETURN_GATES]
+    values[-N_RETURN_GATES:] = -outbound[::-1]
+    return values
+
+
+def project_joint_row(row):
+    """Project a joint row, mirroring the return half inside the symmetric scope."""
+    prepared = _project_joint_row(row)
+    if _symmetric_waveform.get():
+        prepared = _force_mirror(prepared)
+    return prepared
 
 
 def _unpack(space, row):
@@ -306,13 +345,41 @@ def _pin_heights(row, space):
 def return_is_mirrored(row, atol=1e-12):
     """True when the stored return gates are ``-outbound[::-1]``.
 
-    A trailing ``t_mid`` is not a gate and is ignored.
+    The symmetric-waveform scope is ignored, so this still detects an
+    independent return while that scope is on. A trailing ``t_mid`` is not
+    a gate and is ignored.
     """
-    values = project_joint_row(row)
+    values = _project_joint_row(row)
     if _has_free_mid_time(values, DesignSpace().dim):
         values = values[:-1]
+    if values.size != DesignSpace().dim + N_FREE_GATES:
+        return False
     outbound = values[-N_FREE_GATES:-N_RETURN_GATES]
     return bool(np.allclose(values[-N_RETURN_GATES:], -outbound[::-1], atol=atol))
+
+
+def resample_symmetric_gates(rows, fix_height=True):
+    """Keep junction, path, and outbound gates; mirror the return half.
+
+    Stored return gates are discarded, including an independent return on a
+    24-parameter source. A 20-parameter source is already that mirror. Each
+    source row contributes one 24-parameter design, and the mid gate stays
+    at half the transport time.
+    """
+    rows = np.asarray(rows, dtype=float)
+    if rows.ndim == 1:
+        rows = rows.reshape(1, -1)
+    space = DesignSpace()
+    drawn = []
+    for row in rows:
+        base = _force_mirror(_project_joint_row(row))
+        if fix_height:
+            base = _force_mirror(_pin_heights(base, space))
+        if _admissible(_unpack(space, base)):
+            drawn.append(base)
+    if not drawn:
+        return np.zeros((0, space.dim + N_FREE_GATES))
+    return np.vstack(drawn)
 
 
 def resample_return_gates(
@@ -466,13 +533,18 @@ def collect_independent_return(
     fix_height=True,
     limit=None,
     free_mid_time=False,
+    symmetric_waveform=False,
 ):
-    """Simulate independent return gates on existing geometries.
+    """Resimulate existing geometries with a new waveform.
 
     Included archives are kept as-is. Each source row is padded from 20-D if
-    needed, then ``g4``…``g7`` are redrawn independently of the outbound half.
+    needed. The default then redraws ``g4``…``g7`` independently of the
+    outbound half. ``symmetric_waveform`` instead sets those return gates to
+    ``-outbound[::-1]`` and does not reuse an independent return.
     ``free_mid_time`` appends ``t_mid`` drawn from ``[0.35, 0.65]``. Off, the
     stored vector stays 24-dimensional and the center gate stays at half time.
+    The two options are separate. Passing both is rejected, because a
+    symmetric waveform keeps the mid gate at half the transport time.
     """
     from .farm import get_farm, width_for
 
@@ -508,16 +580,33 @@ def collect_independent_return(
     source_rows, _origin, _totals, _q, _archive = _load_joint_archive(source)
     if limit is not None:
         source_rows = source_rows[: max(int(limit), 0)]
-    pending = resample_return_gates(
-        source_rows, rng, n_per_row=n_per_row, fix_height=fix_height,
-        free_mid_time=free_mid_time,
-    )
+    if symmetric_waveform and free_mid_time:
+        raise ValueError(
+            "a symmetric waveform keeps the mid gate at half the transport time"
+        )
+    if symmetric_waveform:
+        if int(n_per_row) != 1:
+            raise ValueError(
+                "a symmetric waveform is fixed by the outbound gates; pass --n-per-row 1"
+            )
+        if any(not return_is_mirrored(row) for row in kept_rows):
+            raise ValueError(
+                "symmetric collection cannot keep an included archive with an independent return"
+            )
+        pending = resample_symmetric_gates(source_rows, fix_height=fix_height)
+        waveform_kind = "symmetric"
+    else:
+        pending = resample_return_gates(
+            source_rows, rng, n_per_row=n_per_row, fix_height=fix_height,
+            free_mid_time=free_mid_time,
+        )
+        waveform_kind = "independent-return"
     pending = [row for row in pending if _row_key(row) not in seen]
     for row in pending:
         seen.add(_row_key(row))
     print(
-        "simulating {} independent-return waveforms ({} per source) plus {} included".format(
-            len(pending), int(n_per_row), len(kept_rows),
+        "simulating {} {} waveforms ({} per source) plus {} included".format(
+            len(pending), waveform_kind, int(n_per_row), len(kept_rows),
         ),
         flush=True,
     )
@@ -544,7 +633,7 @@ def collect_independent_return(
             rows.append(np.asarray(row, dtype=float))
             quanta.append(q)
             totals.append(float(total_heating(q)))
-            origin.append("varied")
+            origin.append("symmetric" if symmetric_waveform else "varied")
         start += take
         _save_field_archive(out, rows, quanta, totals, origin, kwargs, fix_height)
         print(
@@ -559,7 +648,7 @@ def collect_independent_return(
         raise RuntimeError("no successful simulations")
     totals_arr = np.asarray(totals, dtype=float)
     finite = np.isfinite(totals_arr)
-    n_varied = int(sum(tag == "varied" for tag in origin))
+    n_varied = int(sum(tag in ("varied", "symmetric") for tag in origin))
     n_mirrored = int(sum(return_is_mirrored(row) for row in rows))
     summary = {
         "out": str(out),
@@ -576,6 +665,7 @@ def collect_independent_return(
         "diabatic": bool(kwargs["diabatic"]),
         "fix_height": bool(fix_height),
         "free_mid_time": bool(free_mid_time),
+        "symmetric_waveform": bool(symmetric_waveform),
         "best_total": float(np.min(totals_arr[finite])),
         "median_total": float(np.median(totals_arr[finite])),
         "p90_total": float(np.percentile(totals_arr[finite], 90)),
@@ -584,16 +674,28 @@ def collect_independent_return(
     log_path = out.with_suffix(".json")
     log_path.write_text(json.dumps(summary, indent=2))
     sidecar = out.parent / "waveform.json"
-    joint_dim = int(space.dim + N_FREE_GATES + (1 if free_mid_time else 0))
-    gate_note = "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored"
-    if free_mid_time:
-        gate_note += "; t_mid drawn uniformly in [0.35, 0.65]"
+    if symmetric_waveform:
+        waveform_name = "symmetric"
+        joint_dim = int(space.dim + N_FREE_GATES)
+        encoding = "mirrored-return-24d"
+        gate_note = (
+            "outbound g0-g3 kept; return g4-g7 set to -outbound[::-1]; "
+            "independent return gates are not reused"
+        )
+    else:
+        waveform_name = "asymmetric"
+        joint_dim = int(space.dim + N_FREE_GATES + (1 if free_mid_time else 0))
+        encoding = "independent-return-{}d".format(joint_dim)
+        gate_note = "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored"
+        if free_mid_time:
+            gate_note += "; t_mid drawn uniformly in [0.35, 0.65]"
     sidecar.write_text(json.dumps({
-        "waveform": "asymmetric",
-        "encoding": "independent-return-{}d".format(joint_dim),
+        "waveform": waveform_name,
+        "encoding": encoding,
         "gates": gate_note,
         "joint_dim": joint_dim,
         "free_mid_time": bool(free_mid_time),
+        "symmetric_waveform": bool(symmetric_waveform),
         "speed_m_s": float(kwargs["speed_m_s"]),
         "diabatic": bool(kwargs["diabatic"]),
         "fix_height": bool(fix_height),
