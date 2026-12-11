@@ -12,8 +12,9 @@
 # Prepare keeps at most three regions. It submits a refinement only for each
 # branch file it wrote, and confirmation reads those refine archives.
 # NO_ELIGIBILITY_GATE=1 ranks every region by its best complete row. The
-# default still requires an audit-eligible row. RESUME_HANDOFF=1 reuses an
-# existing collect and discovery via SOURCE_WORKFLOW.
+# default still requires an audit-eligible row. Handoff does not take either
+# waveform switch. RESUME_HANDOFF=1 reuses an existing collect and discovery
+# via SOURCE_WORKFLOW.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -69,8 +70,8 @@ if [[ "${RESUME_HANDOFF:-}" == 1 ]]; then
   mkdir -p "${workflow_root}"
   ln -s "${source_workflow}/collect" "${workflow_root}/collect"
   ln -s "${source_workflow}/discovery" "${workflow_root}/discovery"
-  handoff_job=$(sbatch --parsable --job-name="${name_prefix}-hand" \
-    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
+  handoff_job=$(env -u FREE_MID_TIME -u SYMMETRIC_WAVEFORM sbatch --parsable --job-name="${name_prefix}-hand" \
+    --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
     scripts/handoff_quality_diversity.sbatch)
   prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \
     --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",REFINEMENT_AUDIT_START=${refinement_audit_start},FINAL_START_SEED=${final_start},VOLTAGE_NS=${voltage_ns},NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}",SYMMETRIC_WAVEFORM="${SYMMETRIC_WAVEFORM:-0}" \
@@ -151,8 +152,8 @@ discovery_job=$(sbatch --parsable --dependency=afterok:${collect_job} \
   "${symmetric[@]}" \
   -o "${workflow_root}/discovery")
 
-handoff_job=$(sbatch --parsable --dependency=afterok:${discovery_job} --job-name="${name_prefix}-hand" \
-  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}",FREE_MID_TIME="${FREE_MID_TIME:-0}" \
+handoff_job=$(env -u FREE_MID_TIME -u SYMMETRIC_WAVEFORM sbatch --parsable --dependency=afterok:${discovery_job} --job-name="${name_prefix}-hand" \
+  --export=ALL,ION_NPE_ROOT="${root}",WORKFLOW_ROOT="${workflow_root}",HANDOFF_START_SEED=${handoff_start},HANDOFF_SEED_COUNT=24,NO_ELIGIBILITY_GATE="${NO_ELIGIBILITY_GATE:-0}" \
   scripts/handoff_quality_diversity.sbatch)
 
 prepare_job=$(sbatch --parsable --dependency=afterok:${handoff_job} --job-name="${name_prefix}-prep" \

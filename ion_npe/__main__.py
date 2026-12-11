@@ -863,7 +863,8 @@ def main(argv=None):
     field_cem.add_argument(
         "--symmetric-waveform", action="store_true",
         help="keep return gates g4-g7 equal to -outbound[::-1] during the search; "
-        "off by default, which leaves the return half free",
+        "off by default, which leaves the return half free. "
+        "Cannot be combined with --free-mid-time",
     )
     field_cem.add_argument(
         "--height-cap-um", type=float, default=None,
