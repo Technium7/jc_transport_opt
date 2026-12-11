@@ -1,0 +1,38 @@
+[
+  {
+    "label": "challenger0",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_freemid/refine_0/joint.npz",
+    "index": 2176,
+    "mean": 1.5464708464270338,
+    "q90": 4.767301238669663,
+    "paired_mean_difference": 0.0,
+    "paired_bootstrap_ci95": [
+      0.0,
+      0.0
+    ]
+  },
+  {
+    "label": "challenger1",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_freemid/refine_1/joint.npz",
+    "index": 2162,
+    "mean": 0.7895698173667896,
+    "q90": 2.0932085029617196,
+    "paired_mean_difference": -0.7569010290602443,
+    "paired_bootstrap_ci95": [
+      -1.3035541220688214,
+      -0.2917991188361068
+    ]
+  },
+  {
+    "label": "challenger2",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_freemid/refine_2/joint.npz",
+    "index": 2623,
+    "mean": 0.9343102164352968,
+    "q90": 2.313354084376533,
+    "paired_mean_difference": -0.612160629991737,
+    "paired_bootstrap_ci95": [
+      -1.119020433920426,
+      -0.15524911689740334
+    ]
+  }
+]

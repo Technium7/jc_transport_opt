@@ -1,0 +1,59 @@
+{
+  "round": 3,
+  "seeds": [
+    9324,
+    9325,
+    9326,
+    9327,
+    9328,
+    9329,
+    9330,
+    9331,
+    9332,
+    9333,
+    9334,
+    9335
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "all",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 132,
+      "candidate_search_total": 0.7513812775876977,
+      "reference_index": 2100,
+      "reference_search_total": 1.048748720726769,
+      "candidate_audit_mean": 0.8725703482876398,
+      "reference_audit_mean": 0.8434660885029576,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 0.029104259784682313,
+        "upper": 0.09604005763053348,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "all",
+      "status": "rejected",
+      "candidate_rank": 1,
+      "candidate_index": 29,
+      "candidate_search_total": 0.8550692635255668,
+      "reference_index": 2100,
+      "reference_search_total": 1.048748720726769,
+      "candidate_audit_mean": 1.2375259478003973,
+      "reference_audit_mean": 0.8434660885029576,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 0.39405985929743975,
+        "upper": 0.7996304926435344,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    }
+  ]
+}

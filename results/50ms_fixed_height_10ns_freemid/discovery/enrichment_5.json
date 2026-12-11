@@ -1,0 +1,30 @@
+{
+  "round": 5,
+  "incumbent_total": 0.7159318071143146,
+  "groups": {
+    "exploit": {
+      "selected": 112,
+      "finite": 112,
+      "mean": 2.7622607808272264,
+      "median": 2.382800749459864,
+      "best": 0.7316156828045883,
+      "beat_incumbent": 0
+    },
+    "explore": {
+      "selected": 32,
+      "finite": 32,
+      "mean": 3.4768664831054847,
+      "median": 3.575304046573049,
+      "best": 0.7257417439647412,
+      "beat_incumbent": 0
+    },
+    "control": {
+      "selected": 16,
+      "finite": 16,
+      "mean": 4.556863202734299,
+      "median": 2.616216229587926,
+      "best": 1.182881978335762,
+      "beat_incumbent": 0
+    }
+  }
+}

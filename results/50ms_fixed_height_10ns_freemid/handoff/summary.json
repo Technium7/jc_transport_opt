@@ -1,0 +1,86 @@
+[
+  {
+    "region": "basin6",
+    "index": 2767,
+    "search_mean": 1.8184240703130048,
+    "handoff_mean": 0.8592046110864601,
+    "handoff_q90": 1.7301250028210404
+  },
+  {
+    "region": "basin8",
+    "index": 2940,
+    "search_mean": 1.119737896336438,
+    "handoff_mean": 1.1714095006556335,
+    "handoff_q90": 2.447783666352138
+  },
+  {
+    "region": "basin3",
+    "index": 2259,
+    "search_mean": 0.7159318071143146,
+    "handoff_mean": 1.2055774307741987,
+    "handoff_q90": 3.7542072057562246
+  },
+  {
+    "region": "basin1",
+    "index": 2869,
+    "search_mean": 1.2546289489640947,
+    "handoff_mean": 1.4403750511976323,
+    "handoff_q90": 3.473151828505324
+  },
+  {
+    "region": "global",
+    "index": 2805,
+    "search_mean": 1.2468938707715824,
+    "handoff_mean": 1.7243359047318796,
+    "handoff_q90": 3.7995549484814912
+  },
+  {
+    "region": "bridge",
+    "index": 2514,
+    "search_mean": 1.0035882962408824,
+    "handoff_mean": 1.828914915173905,
+    "handoff_q90": 4.152245827827064
+  },
+  {
+    "region": "basin0",
+    "index": 2072,
+    "search_mean": 1.4126732273898497,
+    "handoff_mean": 1.9154313661023987,
+    "handoff_q90": 3.6263513849375366
+  },
+  {
+    "region": "basin5",
+    "index": 2918,
+    "search_mean": 1.0137632103319674,
+    "handoff_mean": 2.223904925909757,
+    "handoff_q90": 5.329193635817342
+  },
+  {
+    "region": "basin7",
+    "index": 2936,
+    "search_mean": 1.5136466485854594,
+    "handoff_mean": 2.230559946018316,
+    "handoff_q90": 5.274182225910388
+  },
+  {
+    "region": "basin2",
+    "index": 2882,
+    "search_mean": 2.6017621970670524,
+    "handoff_mean": 2.312260032388971,
+    "handoff_q90": 4.9071377301212085
+  },
+  {
+    "region": "basin9",
+    "index": 2471,
+    "search_mean": 3.2846943840010545,
+    "handoff_mean": 3.4068212190213614,
+    "handoff_q90": 8.281384255907025
+  },
+  {
+    "region": "basin4",
+    "index": 2268,
+    "search_mean": 4.385970129273824,
+    "handoff_mean": 6.55784334984394,
+    "handoff_q90": 16.64132708270546
+  }
+]

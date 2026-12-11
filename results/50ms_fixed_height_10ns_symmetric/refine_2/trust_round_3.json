@@ -1,0 +1,16 @@
+{
+  "round": 3,
+  "incumbent_before": 0.3889973763173983,
+  "best_after": 0.35083865378887247,
+  "improved": true,
+  "scales": [
+    0.025,
+    0.05,
+    0.1,
+    0.2
+  ],
+  "multiplier_before": 0.5,
+  "multiplier_after": 0.55,
+  "expand": 1.1,
+  "shrink": 0.5
+}

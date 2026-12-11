@@ -1,0 +1,147 @@
+{
+  "round": 4,
+  "seeds": [
+    9136,
+    9137,
+    9138,
+    9139,
+    9140,
+    9141,
+    9142,
+    9143,
+    9144,
+    9145,
+    9146,
+    9147
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "global",
+      "status": "no_search_improvement",
+      "candidate_index": 9,
+      "candidate_search_total": 0.6970462682258437,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "bridge",
+      "status": "no_search_improvement",
+      "candidate_index": 44,
+      "candidate_search_total": 0.6600606891047781,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin1",
+      "status": "no_search_improvement",
+      "candidate_index": 89,
+      "candidate_search_total": 2.737812800255314,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin2",
+      "status": "no_search_improvement",
+      "candidate_index": 100,
+      "candidate_search_total": 3.290423642439825,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin3",
+      "status": "no_search_improvement",
+      "candidate_index": 106,
+      "candidate_search_total": 1.9462974955122774,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin4",
+      "status": "no_search_improvement",
+      "candidate_index": 116,
+      "candidate_search_total": 1.4573886064092787,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin5",
+      "status": "no_search_improvement",
+      "candidate_index": 126,
+      "candidate_search_total": 1.2500380537539768,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin6",
+      "status": "no_search_improvement",
+      "candidate_index": 134,
+      "candidate_search_total": 0.8091842343177678,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin7",
+      "status": "no_search_improvement",
+      "candidate_index": 137,
+      "candidate_search_total": 1.3444711587319675,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin8",
+      "status": "no_search_improvement",
+      "candidate_index": 152,
+      "candidate_search_total": 0.5758668326334676,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin9",
+      "status": "no_search_improvement",
+      "candidate_index": 154,
+      "candidate_search_total": 3.8753249660803184,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903
+    },
+    {
+      "group": "basin0",
+      "status": "accepted",
+      "candidate_rank": 0,
+      "candidate_index": 82,
+      "candidate_search_total": 0.28834052738042915,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903,
+      "candidate_audit_mean": 0.652659510188869,
+      "reference_audit_mean": 0.8930771975400572,
+      "paired_audit_evidence": {
+        "accepted": true,
+        "mean": -0.24041768735118807,
+        "upper": -0.13543096992737935,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin0",
+      "status": "passing_runner_up",
+      "candidate_rank": 1,
+      "candidate_index": 81,
+      "candidate_search_total": 0.31671519280897764,
+      "reference_index": 2282,
+      "reference_search_total": 0.40971444882880903,
+      "candidate_audit_mean": 0.7913122953025956,
+      "reference_audit_mean": 0.8930771975400572,
+      "paired_audit_evidence": {
+        "accepted": true,
+        "mean": -0.10176490223746167,
+        "upper": -0.016230652833144607,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    }
+  ]
+}

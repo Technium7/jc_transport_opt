@@ -1,0 +1,32 @@
+[
+  {
+    "rank": 0,
+    "region": "basin4",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_top3/branches/branch_0.npz",
+    "source_index": 2207,
+    "source_mean": 1.3070983505265121,
+    "handoff_mean": 1.0793412058054737,
+    "region_complete_designs": 15,
+    "archive_rows": 1943
+  },
+  {
+    "rank": 1,
+    "region": "basin8",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_top3/branches/branch_1.npz",
+    "source_index": 2559,
+    "source_mean": 1.2294311287943516,
+    "handoff_mean": 1.3268213720294137,
+    "region_complete_designs": 10,
+    "archive_rows": 1938
+  },
+  {
+    "rank": 2,
+    "region": "basin7",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_top3/branches/branch_2.npz",
+    "source_index": 2855,
+    "source_mean": 1.71439995786059,
+    "handoff_mean": 1.3407681800452884,
+    "region_complete_designs": 7,
+    "archive_rows": 1935
+  }
+]

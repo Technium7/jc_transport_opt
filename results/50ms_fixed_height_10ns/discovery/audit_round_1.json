@@ -1,0 +1,117 @@
+{
+  "round": 1,
+  "seeds": [
+    9100,
+    9101,
+    9102,
+    9103,
+    9104,
+    9105,
+    9106,
+    9107,
+    9108,
+    9109,
+    9110,
+    9111
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "global",
+      "status": "no_search_improvement",
+      "candidate_index": 16,
+      "candidate_search_total": 2.6427160371156675,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "bridge",
+      "status": "no_search_improvement",
+      "candidate_index": 42,
+      "candidate_search_total": 2.0075053333545188,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin0",
+      "status": "no_search_improvement",
+      "candidate_index": 74,
+      "candidate_search_total": 1.9803041047483123,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin1",
+      "status": "no_search_improvement",
+      "candidate_index": 90,
+      "candidate_search_total": 2.1144833148137296,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin2",
+      "status": "no_search_improvement",
+      "candidate_index": 98,
+      "candidate_search_total": 3.9586330245723618,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin3",
+      "status": "no_search_improvement",
+      "candidate_index": 106,
+      "candidate_search_total": 2.0263396743042716,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin4",
+      "status": "no_search_improvement",
+      "candidate_index": 115,
+      "candidate_search_total": 1.6248961136629507,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin5",
+      "status": "no_search_improvement",
+      "candidate_index": 128,
+      "candidate_search_total": 6.446996457550631,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin6",
+      "status": "no_search_improvement",
+      "candidate_index": 135,
+      "candidate_search_total": 3.282304994145021,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin7",
+      "status": "no_search_improvement",
+      "candidate_index": 143,
+      "candidate_search_total": 2.289876682260373,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin8",
+      "status": "no_search_improvement",
+      "candidate_index": 149,
+      "candidate_search_total": 2.150371691486917,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    },
+    {
+      "group": "basin9",
+      "status": "no_search_improvement",
+      "candidate_index": 158,
+      "candidate_search_total": 2.293418970646412,
+      "reference_index": 445,
+      "reference_search_total": 1.5981984124340287
+    }
+  ]
+}

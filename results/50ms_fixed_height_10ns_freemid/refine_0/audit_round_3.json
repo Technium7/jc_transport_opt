@@ -1,0 +1,40 @@
+{
+  "round": 3,
+  "seeds": [
+    9324,
+    9325,
+    9326,
+    9327,
+    9328,
+    9329,
+    9330,
+    9331,
+    9332,
+    9333,
+    9334,
+    9335
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "all",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 62,
+      "candidate_search_total": 1.5065908908998087,
+      "reference_index": 2176,
+      "reference_search_total": 1.5342146069181033,
+      "candidate_audit_mean": 0.5414879965357254,
+      "reference_audit_mean": 0.5119975184742012,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 0.02949047806152426,
+        "upper": 0.0545622023302047,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    }
+  ]
+}
