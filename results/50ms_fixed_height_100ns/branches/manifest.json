@@ -1,0 +1,12 @@
+[
+  {
+    "rank": 0,
+    "region": "basin0",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_100ns/branches/branch_0.npz",
+    "source_index": 2803,
+    "source_mean": 2.4608913268398345,
+    "handoff_mean": 2.6442542968102134,
+    "region_complete_designs": 22,
+    "archive_rows": 1950
+  }
+]

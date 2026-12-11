@@ -1,0 +1,191 @@
+{
+  "round": 1,
+  "seeds": [
+    9100,
+    9101,
+    9102,
+    9103,
+    9104,
+    9105,
+    9106,
+    9107,
+    9108,
+    9109,
+    9110,
+    9111
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "bridge",
+      "status": "no_search_improvement",
+      "candidate_index": 56,
+      "candidate_search_total": 2.8418676384107666,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin2",
+      "status": "no_search_improvement",
+      "candidate_index": 100,
+      "candidate_search_total": 3.426544837512438,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin4",
+      "status": "no_search_improvement",
+      "candidate_index": 119,
+      "candidate_search_total": 8.19637876217542,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin5",
+      "status": "no_search_improvement",
+      "candidate_index": 124,
+      "candidate_search_total": 5.289115723898391,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin6",
+      "status": "no_search_improvement",
+      "candidate_index": 133,
+      "candidate_search_total": 3.2464165797350972,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin7",
+      "status": "no_search_improvement",
+      "candidate_index": 139,
+      "candidate_search_total": 2.501348994333104,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "basin9",
+      "status": "no_search_improvement",
+      "candidate_index": 154,
+      "candidate_search_total": 6.042058628267624,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946
+    },
+    {
+      "group": "global",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 19,
+      "candidate_search_total": 1.9531025367678378,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 8.17933475223197,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 3.9042757859576827,
+        "upper": 6.726380718150105,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin0",
+      "status": "accepted",
+      "candidate_rank": 0,
+      "candidate_index": 80,
+      "candidate_search_total": 1.4126732273898497,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 3.4099243535511796,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": true,
+        "mean": -0.8651346127231081,
+        "upper": -0.05646286034274195,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin0",
+      "status": "rejected",
+      "candidate_rank": 1,
+      "candidate_index": 76,
+      "candidate_search_total": 1.8245177335796459,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 3.826439270777552,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": -0.44861969549673536,
+        "upper": 0.1978720061454256,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin1",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 92,
+      "candidate_search_total": 1.6763147768926074,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 4.963333063111795,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 0.6882740968375076,
+        "upper": 2.204407282903631,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin3",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 104,
+      "candidate_search_total": 1.0453755170540924,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 2.945095967791179,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": -1.329962998483108,
+        "upper": 0.0593821659017264,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    },
+    {
+      "group": "basin8",
+      "status": "rejected",
+      "candidate_rank": 0,
+      "candidate_index": 148,
+      "candidate_search_total": 1.7147939493735305,
+      "reference_index": 739,
+      "reference_search_total": 2.2154680898643946,
+      "candidate_audit_mean": 4.420922439327033,
+      "reference_audit_mean": 4.275058966274288,
+      "paired_audit_evidence": {
+        "accepted": false,
+        "mean": 0.1458634730527464,
+        "upper": 0.9113576801572632,
+        "threshold": -0.0,
+        "seeds": 12,
+        "metric": "paired_arithmetic_difference"
+      }
+    }
+  ]
+}

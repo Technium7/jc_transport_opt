@@ -1,0 +1,20 @@
+{
+  "out": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns_symmetric/collect/joint.npz",
+  "source": "/share/mehta/zx296/jc_transport_opt/results/100ms_diabatic_base_symmetric/joint.npz",
+  "include": [],
+  "n": 1918,
+  "n_include": 0,
+  "n_varied": 1918,
+  "n_failed": 0,
+  "n_mirrored": 1918,
+  "n_independent_return": 0,
+  "speed_m_s": 50.0,
+  "noise_std_Vm": 10.0,
+  "diabatic": true,
+  "fix_height": true,
+  "symmetric_waveform": true,
+  "best_total": 1.065392775421113,
+  "median_total": 75.23082706192085,
+  "p90_total": 1142.4690841781294,
+  "worst_total": 4383760247627.298
+}

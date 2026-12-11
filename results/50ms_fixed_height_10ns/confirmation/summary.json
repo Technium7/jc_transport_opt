@@ -1,0 +1,14 @@
+[
+  {
+    "label": "challenger0",
+    "archive": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns/refine_0/joint.npz",
+    "index": 2100,
+    "mean": 0.701657366054615,
+    "q90": 1.5927907418462495,
+    "paired_mean_difference": 0.0,
+    "paired_bootstrap_ci95": [
+      0.0,
+      0.0
+    ]
+  }
+]

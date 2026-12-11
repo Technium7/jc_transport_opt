@@ -1,0 +1,15 @@
+{
+  "waveform": "asymmetric",
+  "encoding": "independent-return-24d",
+  "gates": "outbound g0-g3 kept; return g4-g7 drawn independently, not mirrored",
+  "joint_dim": 24,
+  "speed_m_s": 50.0,
+  "diabatic": true,
+  "fix_height": true,
+  "noise_std_Vm": 10.0,
+  "source": "/share/mehta/zx296/jc_transport_opt/results/100ms_diabatic_base_asymmetric/joint.npz",
+  "include": [],
+  "out": "/share/mehta/zx296/jc_transport_opt_100ms_spline/results/50ms_fixed_height_10ns/collect/joint.npz",
+  "n_per_row": 1,
+  "seed": 200
+}

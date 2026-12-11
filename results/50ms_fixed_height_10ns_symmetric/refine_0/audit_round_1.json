@@ -1,0 +1,29 @@
+{
+  "round": 1,
+  "seeds": [
+    9300,
+    9301,
+    9302,
+    9303,
+    9304,
+    9305,
+    9306,
+    9307,
+    9308,
+    9309,
+    9310,
+    9311
+  ],
+  "z": 1.0,
+  "relative_margin": 0.0,
+  "groups": [
+    {
+      "group": "all",
+      "status": "no_search_improvement",
+      "candidate_index": 60,
+      "candidate_search_total": 0.3002005685832475,
+      "reference_index": 1932,
+      "reference_search_total": 0.28834052738042915
+    }
+  ]
+}
