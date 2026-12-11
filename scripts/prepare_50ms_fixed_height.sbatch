@@ -23,7 +23,7 @@ export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
 workflow_root="${WORKFLOW_ROOT:?WORKFLOW_ROOT is required}"
 refinement_audit_start="${REFINEMENT_AUDIT_START:?REFINEMENT_AUDIT_START is required}"
 final_start="${FINAL_START_SEED:?FINAL_START_SEED is required}"
-voltage_ns="${VOLTAGE_NS:-100}"
+voltage_ns="${VOLTAGE_NS:-10}"
 case "${voltage_ns}" in
   10) name_prefix=fh10ns ;;
   100) name_prefix=fh50 ;;
@@ -51,7 +51,12 @@ if [[ ${#branches[@]} -eq 0 || ! -f "${branches[0]}" ]]; then
 fi
 
 physics=(--speed 50 --voltage-ns "${voltage_ns}" --noise 10 --heating end --diabatic --fix-height)
-if [[ "${FREE_MID_TIME:-}" == 1 && "${SYMMETRIC_WAVEFORM:-}" == 1 ]]; then
+if [[ "${SYMMETRIC_WAVEFORM:-1}" == 0 ]]; then
+  symmetric_on=0
+else
+  symmetric_on=1
+fi
+if [[ "${FREE_MID_TIME:-}" == 1 && "${symmetric_on}" == 1 ]]; then
   echo "FREE_MID_TIME and SYMMETRIC_WAVEFORM cannot both be set" >&2
   exit 2
 fi
@@ -59,7 +64,7 @@ if [[ "${FREE_MID_TIME:-}" == 1 ]]; then
   physics+=(--free-mid-time)
   name_prefix="${name_prefix}-mid"
 fi
-if [[ "${SYMMETRIC_WAVEFORM:-}" == 1 ]]; then
+if [[ "${symmetric_on}" == 1 ]]; then
   physics+=(--symmetric-waveform)
   name_prefix="${name_prefix}-sym"
 fi
