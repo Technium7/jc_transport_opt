@@ -32,7 +32,12 @@ from ion_npe.joint import (
 )
 from ion_npe.plotting import plot_best_design, plot_trajectory
 from ion_npe.simulate import simulation_settings, total_heating
-from ion_npe.surrogate.acquisition import select_batch, select_hybrid_batch
+from ion_npe.surrogate.acquisition import (
+    local_delta_fallback_counts,
+    reset_local_delta_fallbacks,
+    select_batch,
+    select_hybrid_batch,
+)
 from ion_npe.surrogate.novelty import elite_novelty_radius
 from ion_npe.surrogate.data import load_field_data, make_split, split_payload
 from ion_npe.surrogate.delta import train_seed_delta_ensemble
@@ -150,6 +155,8 @@ def optimize_at_field(
         raise ValueError("local fraction must lie strictly between zero and one")
     if local_thompson and not local_delta_gp:
         raise ValueError("localized Thompson exploration requires --local-delta-gp")
+    if local_delta_gp or local_thompson:
+        reset_local_delta_fallbacks()
     if ranker_replay and not 0.0 < float(ranker_target_fraction) < 1.0:
         raise ValueError("ranker target-field fraction must lie strictly between zero and one")
     if int(ranker_epoch_samples) < 0:
@@ -748,6 +755,21 @@ def optimize_at_field(
                     )
                     batch.extend((row, tag, score) for row, score in zip(selected, scores))
                 attempted = np.vstack((attempted, selected))
+            if policy == "hybrid" and (local_delta_gp or local_thompson):
+                fallback_counts = local_delta_fallback_counts()
+                (out / "local_delta_fallbacks.json").write_text(json.dumps({
+                    "insufficient": int(fallback_counts["insufficient"]),
+                    "nonfinite": int(fallback_counts["nonfinite"]),
+                    "factorization": int(fallback_counts["factorization"]),
+                }, indent=2) + "\n")
+                print(
+                    "  local-delta fallbacks insufficient {} nonfinite {} factorization {}".format(
+                        fallback_counts["insufficient"],
+                        fallback_counts["nonfinite"],
+                        fallback_counts["factorization"],
+                    ),
+                    flush=True,
+                )
             selected, new_q, measured, tags, new_complete = _simulate_attempts(
                 batch, simulate_kwargs, step + 1, policy, out,
                 seed_stages=seed_stages, promotion_counts=promotion_counts,
