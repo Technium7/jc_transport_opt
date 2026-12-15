@@ -105,11 +105,13 @@ def select_hybrid_batch(
     if np.any(counts < 0) or int(counts.sum()) < 1:
         raise ValueError("hybrid selection counts must be nonnegative and nonempty")
     _order, scores, admissible = rank_candidates(predictor, pool, sigma)
+    raw_scores = np.array(scores, dtype=float, copy=True)
     uncertainty = predictor.epistemic_total_std(pool, float(sigma))
+    raw_uncertainty = None if uncertainty is None else np.array(uncertainty, dtype=float, copy=True)
     if use_local_delta:
         scores, uncertainty = _local_delta_posterior(
             predictor, pool, rows, totals, lower, upper, sigma,
-            fallback_scores=scores, fallback_uncertainty=uncertainty,
+            fallback_scores=raw_scores, fallback_uncertainty=raw_uncertainty,
             reference_design=reference_design, reference_total=reference_total,
         )
     legal = np.flatnonzero(admissible & np.isfinite(scores))
@@ -126,10 +128,19 @@ def select_hybrid_batch(
     uncertainty = np.asarray(uncertainty, dtype=float)[legal]
     control_order = legal[rng.permutation(len(legal))]
     if use_local_thompson and int(explore) > 0:
+        # `_local_delta_posterior` already stored one residual correction in
+        # `scores`. Thompson sampling adds that correction itself, so it has
+        # to start from the raw ensemble scores.
+        if use_local_delta:
+            thompson_scores = raw_scores[legal]
+            thompson_uncertainty = None if raw_uncertainty is None else raw_uncertainty[legal]
+        else:
+            thompson_scores = scores[legal]
+            thompson_uncertainty = uncertainty
         paths = _local_delta_thompson_paths(
             predictor, pool[legal], rows, totals, lower, upper, sigma,
-            fallback_scores=scores[legal],
-            fallback_uncertainty=uncertainty,
+            fallback_scores=thompson_scores,
+            fallback_uncertainty=thompson_uncertainty,
             count=int(explore),
             rng=rng,
             reference_design=reference_design,
