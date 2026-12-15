@@ -1,0 +1,15 @@
+revision 6e53b62482d3
+root /share/mehta/zx296/jc_transport_opt_100ms_spline/results/ts_corrected_6e53b62482d3
+symmetric refine_0 19131
+symmetric refine_1 19132
+symmetric refine_2 19133
+symmetric confirm 19134 after 19131:19132:19133
+top3 refine_0 19135
+top3 refine_1 19136
+top3 refine_2 19137
+top3 confirm 19138 after 19135:19136:19137
+freemid refine_0 19139
+freemid refine_1 19152
+freemid refine_2 19153
+freemid confirm 19154 after 19139:19152:19153
+one-branch row reuses /share/mehta/zx296/jc_transport_opt_100ms_spline/results/ts_corrected_6e53b62482d3/top3/refine_0; no separate job
