@@ -1,0 +1,14 @@
+[
+  {
+    "label": "winner",
+    "archive": "results/50ms_fixed_height_10ns_symmetric/refine_0/joint.npz",
+    "index": 1932,
+    "mean": 0.44587855234250706,
+    "q90": 1.2614696719238347,
+    "paired_mean_difference": 0.0,
+    "paired_bootstrap_ci95": [
+      0.0,
+      0.0
+    ]
+  }
+]

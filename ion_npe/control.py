@@ -14,9 +14,11 @@ pseudopotential is subtracted. That is the same target as
 secular curvature in both cases. The potential is the value produced by the
 gradient and Hessian fit at the first update, and that same value is
 required at every later update. Its row is scaled up to the field block,
-because a volt is otherwise lost beside the curvature rows. A penalty in
-the null space of those constraints drives the ~0.01 V spread on unused
-electrodes below a millivolt. Stray field is not part of this fit.
+because a volt is otherwise lost beside the curvature rows. The first
+update still uses a null-space penalty to drive the ~0.01 V spread on
+unused electrodes below a millivolt. Each later update keeps that same
+least-squares residual and moves only in the null space, toward the
+previous voltage set. Stray field is not part of this fit.
 """
 
 from dataclasses import dataclass
@@ -104,22 +106,33 @@ def _fit(matrix, target):
     return voltages
 
 
-def _penalized_fit(matrix, target):
-    """Least squares, then an L1 penalty in the constraint null space.
-
-    The minimum-norm solution spreads ~0.01 V onto electrodes that do not
-    change the well. Moving the solution through the null space of the
-    constraints removes that spread and leaves the potential, the gradient,
-    and the Hessian where the first fit put them.
-    """
-    solved = _fit(matrix, target)
+def _null_space(matrix):
+    """Orthonormal basis for the least-squares constraint null space."""
     _, singular, vt = np.linalg.svd(matrix, full_matrices=True)
     if singular.size == 0 or singular[0] == 0.0:
-        return solved
+        return np.zeros((matrix.shape[1], 0), dtype=float)
     rank = int(np.sum(singular > singular[0] * 1e-8))
-    null = vt[rank:].T
+    return vt[rank:].T
+
+
+def _penalized_fit(matrix, target, previous=None):
+    """Least squares, then a correction that leaves those constraints fixed.
+
+    The minimum-norm solution spreads ~0.01 V onto electrodes that do not
+    change the well. With no previous set, an L1 penalty in the null space
+    removes that spread. With ``previous``, the same null space is used to
+    minimize the distance to that voltage set. Either correction leaves the
+    potential, the gradient, and the Hessian where the first fit put them.
+    """
+    solved = _fit(matrix, target)
+    null = _null_space(matrix)
     if null.shape[1] == 0:
         return solved
+    if previous is not None:
+        previous = np.asarray(previous, dtype=float).reshape(-1)
+        if previous.shape != solved.shape:
+            raise ValueError("previous voltage set does not match the electrodes")
+        return solved + null @ _fit(null, previous - solved)
     for _ in range(12):
         weight = 1.0 / np.sqrt(np.abs(solved) + _ARTIFACT_VOLT)
         solved = solved + null @ _fit(weight[:, None] * null, -weight * solved)
@@ -183,6 +196,7 @@ def solve_transport_voltages(
     open_voltage = _penalized_fit(matrix_field, np.concatenate([gradient0, curvature0]))
     phi_target = float(rf_phi[0] + phi[:, 0] @ open_voltage)
 
+    previous = None
     for index in range(n_updates):
         gradient, curvature = field_target(index)
         for electrode in range(n_dc):
@@ -205,7 +219,8 @@ def solve_transport_voltages(
         weight = field_norm / max(potential_norm, 1e-15)
         matrix_full[0] *= weight
         target[0] *= weight
-        solved = _penalized_fit(matrix_full, target)
+        solved = _penalized_fit(matrix_full, target, previous=previous)
+        previous = solved
         mismatch = matrix_full @ solved - target
         scale_b = max(float(np.linalg.norm(target)), 1.0)
         voltages[index] = solved

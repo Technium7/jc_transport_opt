@@ -12,7 +12,7 @@ from ion_npe.constants import (
     VOLTAGE_UPDATE_S,
 )
 from ion_npe import simulate as simulate_mod
-from ion_npe.control import electrode_acceleration, solve_transport_voltages
+from ion_npe.control import _penalized_fit, electrode_acceleration, solve_transport_voltages
 from ion_npe.design import DesignSpace
 from ion_npe.dynamics import hold_steps, integrate_acceleration, path_directions
 from ion_npe.junction import RF_GAP, build_junction, path_frequencies
@@ -43,7 +43,9 @@ class ControlVoltageTests(unittest.TestCase):
         self.assertLess(float(np.max(np.abs(solved.voltages))), 10.0)
         self.assertLess(float(solved.residual.max()), 1e-3)
         self.assertLess(float(np.max(np.abs(solved.potential_error))), 1e-6)
-        self.assertGreater(float(np.mean(np.abs(solved.voltages) < 1e-3)), 0.5)
+        # The first update still shrinks unused electrodes. Later updates keep
+        # the dynamics and stay near the previous set, so they are not sparse.
+        self.assertGreater(float(np.mean(np.abs(solved.voltages[0]) < 1e-3)), 0.5)
 
     def test_force_at_the_ion_follows_the_held_voltage(self):
         solved = self.solved
@@ -125,6 +127,21 @@ class ControlVoltageTests(unittest.TestCase):
         self.assertEqual(force_line(settings), "force: solved DC electrode voltages")
         with self.assertRaisesRegex(ValueError, "solved DC electrode voltages"):
             simulation_settings({"force": "harmonic_well", "noise_std_Vm": 0.0, "seeds": (0,)})
+
+
+class NullSpaceContinuityTests(unittest.TestCase):
+    def test_previous_voltage_keeps_the_least_squares_residual(self):
+        rng = np.random.default_rng(0)
+        matrix = rng.normal(size=(10, 28))
+        target = rng.normal(size=10)
+        previous = rng.normal(size=28)
+        exact = _penalized_fit(matrix, target)
+        continued = _penalized_fit(matrix, target, previous=previous)
+        self.assertLess(float(np.linalg.norm(matrix @ (continued - exact))), 1e-8)
+        self.assertLess(
+            float(np.linalg.norm(continued - previous)),
+            float(np.linalg.norm(exact - previous)),
+        )
 
 
 if __name__ == "__main__":
