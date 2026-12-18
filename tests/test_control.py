@@ -12,7 +12,13 @@ from ion_npe.constants import (
     VOLTAGE_UPDATE_S,
 )
 from ion_npe import simulate as simulate_mod
-from ion_npe.control import _penalized_fit, electrode_acceleration, solve_transport_voltages
+from ion_npe.control import (
+    _fit,
+    _null_space,
+    _penalized_fit,
+    electrode_acceleration,
+    solve_transport_voltages,
+)
 from ion_npe.design import DesignSpace
 from ion_npe.dynamics import hold_steps, integrate_acceleration, path_directions
 from ion_npe.junction import RF_GAP, build_junction, path_frequencies
@@ -135,13 +141,16 @@ class NullSpaceContinuityTests(unittest.TestCase):
         matrix = rng.normal(size=(10, 28))
         target = rng.normal(size=10)
         previous = rng.normal(size=28)
-        exact = _penalized_fit(matrix, target)
-        continued = _penalized_fit(matrix, target, previous=previous)
-        self.assertLess(float(np.linalg.norm(matrix @ (continued - exact))), 1e-8)
+        base = _fit(matrix, target)
+        blended = _penalized_fit(matrix, target, previous=previous)
+        null = _null_space(matrix)
+        continued = base + null @ _fit(null, previous - base)
+        self.assertLess(float(np.linalg.norm(matrix @ (blended - base))), 1e-8)
         self.assertLess(
-            float(np.linalg.norm(continued - previous)),
-            float(np.linalg.norm(exact - previous)),
+            float(np.linalg.norm(blended - previous)),
+            float(np.linalg.norm(base - previous)),
         )
+        self.assertLess(float(np.linalg.norm(blended)), float(np.linalg.norm(continued)))
 
 
 if __name__ == "__main__":

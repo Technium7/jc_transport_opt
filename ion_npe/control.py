@@ -17,8 +17,9 @@ required at every later update. Its row is scaled up to the field block,
 because a volt is otherwise lost beside the curvature rows. The first
 update still uses a null-space penalty to drive the ~0.01 V spread on
 unused electrodes below a millivolt. Each later update keeps that same
-least-squares residual and moves only in the null space, toward the
-previous voltage set. Stray field is not part of this fit.
+least-squares residual and moves only in the null space. The null-space
+objective is equally weighted between staying near the previous voltage
+set and keeping the total voltage small. Stray field is not part of this fit.
 """
 
 from dataclasses import dataclass
@@ -97,6 +98,8 @@ def _responses(junction, points):
 # Voltages below this are where the L1 penalty linearizes. Entries that the
 # minimum-norm fit had parked near 0.01 V fall below it.
 _ARTIFACT_VOLT = 1e-3
+# Later updates minimize ||v - previous||^2 + this weight times ||v||^2.
+_VOLTAGE_MAGNITUDE_WEIGHT = 1.0
 
 
 def _fit(matrix, target):
@@ -120,9 +123,10 @@ def _penalized_fit(matrix, target, previous=None):
 
     The minimum-norm solution spreads ~0.01 V onto electrodes that do not
     change the well. With no previous set, an L1 penalty in the null space
-    removes that spread. With ``previous``, the same null space is used to
-    minimize the distance to that voltage set. Either correction leaves the
-    potential, the gradient, and the Hessian where the first fit put them.
+    removes that spread. With ``previous``, the null space minimizes
+    ``||v - previous||^2 + _VOLTAGE_MAGNITUDE_WEIGHT ||v||^2``. Either
+    correction leaves the potential, the gradient, and the Hessian where
+    the first fit put them.
     """
     solved = _fit(matrix, target)
     null = _null_space(matrix)
@@ -132,7 +136,11 @@ def _penalized_fit(matrix, target, previous=None):
         previous = np.asarray(previous, dtype=float).reshape(-1)
         if previous.shape != solved.shape:
             raise ValueError("previous voltage set does not match the electrodes")
-        return solved + null @ _fit(null, previous - solved)
+        # The unconstrained minimum is previous / (1 + weight). Project it
+        # onto the constraint set so the 10 dynamics rows stay fixed.
+        weight = _VOLTAGE_MAGNITUDE_WEIGHT
+        aim = previous / (1.0 + weight)
+        return solved + null @ _fit(null, aim - solved)
     for _ in range(12):
         weight = 1.0 / np.sqrt(np.abs(solved) + _ARTIFACT_VOLT)
         solved = solved + null @ _fit(weight[:, None] * null, -weight * solved)
